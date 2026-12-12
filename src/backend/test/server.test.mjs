@@ -1,0 +1,65 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { startServer } from "../server.mjs";
+import { openSocket, nextMessage } from "./helpers.mjs";
+
+let srv;
+before(async () => { srv = await startServer({ port: 0, bpm: 120, stageKey: "test-key", heartbeatMs: 200 }); });
+after(async () => { await srv.close(); });
+
+test("health check answers", async () => {
+  const res = await fetch(`${srv.httpUrl}/api/health`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true });
+});
+
+test("pong echoes id and t0, with t1 <= t2 on the room clock", async () => {
+  const ws = await openSocket(srv.wsUrl);
+  const pong = nextMessage(ws, (m) => m.t === "pong");
+  ws.send(JSON.stringify({ t: "ping", id: 7, t0: 123.5 }));
+  const msg = await pong;
+  assert.equal(msg.id, 7);
+  assert.equal(msg.t0, 123.5);
+  assert.ok(msg.t1 <= msg.t2);
+  assert.ok(msg.t2 - msg.t1 < 5, "server holds a ping for under 5 ms");
+  const now = srv.room.roomNow();
+  assert.ok(msg.t2 <= now && msg.t2 > now - 2_000);
+  ws.close();
+});
+
+test("malformed pings and messages are ignored or answered with an error, never crash", async () => {
+  const ws = await openSocket(srv.wsUrl);
+  ws.send("not json");
+  const err = await nextMessage(ws, (m) => m.t === "error");
+  assert.equal(typeof err.error, "string");
+  ws.send(JSON.stringify({ t: "ping", id: "x", t0: "y" }));
+  const pong = nextMessage(ws, (m) => m.t === "pong");
+  ws.send(JSON.stringify({ t: "ping", id: 1, t0: 1 }));
+  assert.equal((await pong).id, 1, "the bad ping got no pong; the good one did");
+  ws.close();
+});
+
+test("a phone that says hello gets a welcome with the predetermined beat", async () => {
+  const ws = await openSocket(srv.wsUrl);
+  const welcome = nextMessage(ws, (m) => m.t === "welcome");
+  ws.send(JSON.stringify({ t: "hello", zone: { c: "C", r: "M" }, calm: false }));
+  const w = await welcome;
+  assert.equal(w.tempo.bpm, 120);
+  assert.ok(w.cues.some((c) => c.fx === "heartbeat"));
+  ws.close();
+});
+
+test("stage connection needs the right key", async () => {
+  await assert.rejects(openSocket(`${srv.wsUrl}?role=stage&key=wrong`), (e) => e.status === 401);
+  const ok = await openSocket(`${srv.wsUrl}?role=stage&key=test-key`);
+  const state = await nextMessage(ok, (m) => m.t === "room.state");
+  assert.equal(state.tempo.bpm, 120);
+  ok.close();
+});
+
+test("heartbeat reaches connected phones on the configured interval", async () => {
+  const ws = await openSocket(srv.wsUrl);
+  const hb = await nextMessage(ws, (m) => m.t === "heartbeat", 1_000);
+  assert.equal(typeof hb.roomTime, "number");
+  ws.close();
+});
