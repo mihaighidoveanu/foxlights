@@ -182,6 +182,18 @@
   #dStatus.bad { color: var(--bad); }
   @media (max-width: 1100px) { .designer { grid-template-columns: 1fr 1fr; } .designer > :first-child { grid-column: 1 / -1; } }
   @media (max-width: 700px) { .designer { grid-template-columns: 1fr; } }
+  .tag-wait { font-size: 11px; color: var(--warn); font-weight: 800; }
+  .piece.wait { border-color: rgba(255, 210, 122, .55); }
+  .by { color: var(--warn); font-size: 12px; font-weight: 700; }
+  .approve-bar { display: none; gap: 8px; align-items: center; justify-content: space-between; border: 1px solid rgba(255, 210, 122, .45); background: rgba(255, 210, 122, .08); border-radius: 12px; padding: 10px 12px; }
+  .approve-bar.on { display: flex; flex-wrap: wrap; }
+  .brands { max-width: 1440px; margin: 16px auto 0; }
+  .brands .add { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+  .brands .add input { flex: 1 1 220px; min-height: 42px; border: 1px solid rgba(245, 240, 255, 0.18); border-radius: 10px; padding: 0 10px; background: var(--inset); color: var(--text); }
+  .brand-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 10px; align-items: center; border-top: 1px solid var(--line); padding: 10px 0; }
+  .brand-row .nm { font-weight: 800; }
+  .brand-row code { color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
+  @media (max-width: 700px) { .brand-row { grid-template-columns: 1fr 1fr; } .brand-row > :first-child { grid-column: 1 / -1; } }
   .acc-note { color: var(--dim); font-size: 12px; margin: 4px 0 0; }
 
   .login { max-width: 400px; margin: 12vh auto; }
@@ -333,6 +345,10 @@
         <h2 id="editTitle">Edit showpiece</h2>
         <p class="note" style="margin-bottom:14px">What every phone does while this showpiece plays, and what music it suits.</p>
         <form class="form" id="pieceForm" autocomplete="off">
+          <div class="approve-bar" id="dApprove">
+            <span id="dApproveTxt"></span>
+            <span style="display:flex;gap:8px"><button class="btn secondary" id="dDecline" type="button">Decline</button><button class="btn" id="dApproveBtn" type="button">Approve for votes</button></span>
+          </div>
           <div class="two">
             <label>Name<input type="text" id="dLabel" maxlength="24" required></label>
             <label>Icon<input type="text" id="dIcon" maxlength="8" placeholder="emoji"></label>
@@ -377,6 +393,16 @@
         <div class="phone"><div id="dScreen"></div><div class="notch"></div><div class="cap" id="dCap"></div></div>
         <p class="says" id="dSays"></p>
       </aside>
+    </section>
+    <section class="card brands">
+      <h2>Brands</h2>
+      <p class="note">Invite a brand to design its own showpieces. They get a private link, no account needed. Their patterns appear in the list above as waiting, and the crowd only sees them after you approve them, with "by" and the brand's name.</p>
+      <form class="add" id="brandForm" autocomplete="off">
+        <input type="text" id="brandName" maxlength="32" placeholder="Brand name, e.g. Acme Cola" required>
+        <button class="btn" type="submit">Invite brand</button>
+      </form>
+      <p class="note" id="brandStatus"></p>
+      <div id="brandList"></div>
     </section>
   </div>
 </main>
@@ -786,10 +812,12 @@ let draft = { ...BLANK, colors: [...BLANK.colors] }, dirty = false;
 const RHYTHM = { 1: "every beat", 2: "every 2 beats", 4: "every 4 beats" };
 const energyWord = e => e < 0.2 ? "calm" : e < 0.4 ? "fairly calm" : e < 0.6 ? "in between" : e < 0.8 ? "lively" : "intense";
 function renderPieceList() {
-  $("pieceList").innerHTML = pieces.map(p => `<button type="button" class="piece${p.id === draft.id ? " sel" : ""}${p.on ? "" : " off"}" data-id="${esc(p.id)}">
+  // brand patterns waiting for approval come first, so they are not missed
+  const sorted = [...pieces.filter(p => p.status === "pending"), ...pieces.filter(p => p.status !== "pending")];
+  $("pieceList").innerHTML = sorted.map(p => `<button type="button" class="piece${p.id === draft.id ? " sel" : ""}${p.status === "pending" ? " wait" : p.on ? "" : " off"}" data-id="${esc(p.id)}">
     <span class="ico">${esc(p.icon || "")}</span>
-    <span><span class="nm">${esc(p.label)}</span><br><span class="sub2">${RHYTHM[p.beats]}, ${energyWord(p.energy)} music</span></span>
-    <span><span class="chips">${p.colors.map(c => `<i style="background:${c}"></i>`).join("")}</span>${p.on ? '<span class="tag-on">in votes</span>' : '<span class="sub2">off</span>'}</span>
+    <span><span class="nm">${esc(p.label)}</span>${p.brand ? ` <span class="by">by ${esc(p.brand)}</span>` : ""}<br><span class="sub2">${RHYTHM[p.beats]}, ${energyWord(p.energy)} music</span></span>
+    <span><span class="chips">${p.colors.map(c => `<i style="background:${c}"></i>`).join("")}</span>${p.status === "pending" ? '<span class="tag-wait">needs approval</span>' : p.on ? '<span class="tag-on">in votes</span>' : '<span class="sub2">off</span>'}</span>
   </button>`).join("");
   document.querySelectorAll(".piece").forEach(b => b.onclick = () => pick(b.dataset.id));
   if (!draft.id && !dirty && pieces.length) pick(pieces[0].id);
@@ -804,6 +832,10 @@ function fillForm() {
   $("dBeats").value = String(draft.beats); $("dBright").value = String(draft.brightness); $("dEnergy").value = String(draft.energy);
   $("dFeel").value = draft.feel || ""; $("dOn").checked = draft.on;
   $("dDelete").hidden = !draft.id;
+  const waiting = draft.status === "pending";
+  $("dApprove").classList.toggle("on", waiting);
+  $("dApproveTxt").textContent = waiting ? `${draft.brand} sent this pattern. The crowd won't see it until you approve it.` : "";
+  $("dOn").disabled = waiting;
   renderColours(); describe();
 }
 function renderColours() {
@@ -825,8 +857,9 @@ function describe() {
   $("dEnergyTxt").textContent = energyWord(draft.energy);
   const n = draft.colors.length;
   $("dSays").textContent = `Every phone pulses ${n === 1 ? "in one colour" : `in ${n} colours taking turns`}, ${RHYTHM[draft.beats]}, at ${Math.round(draft.brightness * 100)}% brightness, `
-    + `in time with the music. ${draft.on ? `The AI offers it when the music is ${energyWord(draft.energy)}${draft.feel ? ` and feels ${draft.feel}` : ""}.` : "It is switched off, so the AI won't offer it."}`
-    + " In calm mode phones show it dimmer and at most once a second.";
+    + `in time with the music. ${draft.status === "pending" ? `It waits for your approval before the AI can offer it.` : draft.on ? `The AI offers it when the music is ${energyWord(draft.energy)}${draft.feel ? ` and feels ${draft.feel}` : ""}.` : "It is switched off, so the AI won't offer it."}`
+    + " In calm mode phones show it dimmer and at most once a second."
+    + (draft.brand ? ` Fans see "by ${draft.brand}" under it on the vote.` : "");
 }
 function setStatus(t, bad) { $("dStatus").textContent = t; $("dStatus").classList.toggle("bad", !!bad); }
 $("newPiece").onclick = () => { draft = { ...BLANK, colors: [...BLANK.colors] }; dirty = true; fillForm(); renderPieceList(); setStatus(""); $("dLabel").focus(); };
@@ -843,6 +876,55 @@ $("dDelete").onclick = async () => {
   if (code === 200) { logEv("show", `showpiece ${draft.label} deleted`); draft = { ...BLANK, colors: [...BLANK.colors], id: null }; dirty = false; await loadPieces(); renderPieceList(); }
   else setStatus((res && res.error) || "Could not delete.", true);
 };
+$("dApproveBtn").onclick = async () => {
+  if (!draft.id) return;
+  const [code, res] = await api(`/api/organizer/showpieces/${encodeURIComponent(draft.id)}/approve`, undefined, { "X-Organizer-Key": KEY }, "POST").catch(() => [0, null]);
+  if (code === 200) { logEv("show", `${res.brand}'s showpiece ${res.label} approved`); draft = { ...res, colors: [...res.colors] }; dirty = false; await loadPieces(); renderPieceList(); fillForm(); setStatus("Approved. The AI can now offer it in votes."); loadBrands(); }
+  else setStatus((res && res.error) || "Could not approve.", true);
+};
+$("dDecline").onclick = async () => {
+  if (!draft.id || !confirm(`Decline ${draft.label} by ${draft.brand}? It will be removed; they can send a new one.`)) return;
+  const [code, res] = await api(`/api/organizer/showpieces/${encodeURIComponent(draft.id)}`, undefined, { "X-Organizer-Key": KEY }, "DELETE").catch(() => [0, null]);
+  if (code === 200) { logEv("show", `${draft.brand}'s showpiece ${draft.label} declined`); draft = { ...BLANK, colors: [...BLANK.colors], id: null }; dirty = false; await loadPieces(); renderPieceList(); loadBrands(); }
+  else setStatus((res && res.error) || "Could not decline.", true);
+};
+
+// ---------------------------------------------------------------- brands: private links for brands to design their own showpieces
+let brandList = [];
+const brandLink = b => `${location.origin}/brand?key=${encodeURIComponent(b.key)}`;
+async function loadBrands() {
+  const [code, body] = await api("/api/organizer/brands", undefined, { "X-Organizer-Key": KEY }, "GET").catch(() => [0, null]);
+  if (code !== 200 || !body) return;
+  if (JSON.stringify(body.brands) === JSON.stringify(brandList)) return;
+  brandList = body.brands;
+  $("brandList").innerHTML = brandList.map(b => `<div class="brand-row">
+    <span><span class="nm">${esc(b.name)}</span><br><span class="sub2">${b.waiting ? `${b.waiting} waiting for you · ` : ""}${b.approved} approved</span></span>
+    <code>${esc(brandLink(b))}</code>
+    <button class="btn secondary" type="button" data-copy="${esc(b.id)}">Copy link</button>
+    <button class="btn secondary" type="button" data-remove="${esc(b.id)}">Remove</button>
+  </div>`).join("") || '<p class="muted">No brands invited yet.</p>';
+  $("brandList").querySelectorAll("[data-copy]").forEach(x => x.onclick = () => {
+    const b = brandList.find(y => y.id === x.dataset.copy);
+    navigator.clipboard.writeText(brandLink(b)).then(() => flash(x, "Copied"), () => flash(x, "Copy failed"));
+  });
+  $("brandList").querySelectorAll("[data-remove]").forEach(x => x.onclick = async () => {
+    const b = brandList.find(y => y.id === x.dataset.remove);
+    if (!confirm(`Remove ${b.name}? Their link stops working and patterns still waiting are dropped. Approved ones stay in your list.`)) return;
+    const [code] = await api(`/api/organizer/brands/${encodeURIComponent(b.id)}`, undefined, { "X-Organizer-Key": KEY }, "DELETE").catch(() => [0]);
+    if (code === 200) { logEv("show", `brand ${b.name} removed`); await loadPieces(); renderPieceList(); loadBrands(); }
+  });
+}
+$("brandForm").onsubmit = async e => {
+  e.preventDefault();
+  const [code, res] = await api("/api/organizer/brands", { name: $("brandName").value }, { "X-Organizer-Key": KEY }).catch(() => [0, null]);
+  if (code === 201) {
+    $("brandName").value = "";
+    $("brandStatus").textContent = `Invited ${res.name}. Copy their link below and send it to them.`;
+    logEv("show", `brand ${res.name} invited`);
+    loadBrands();
+  } else $("brandStatus").textContent = (res && res.error) || "Could not invite the brand.";
+};
+
 // the preview phone: the draft at the show's tempo (120 BPM until the music is heard)
 function drawDesignPreview(now) {
   if (!$("tabDesign").classList.contains("on")) return;
@@ -1024,7 +1106,7 @@ function frame() {
   }
   requestAnimationFrame(frame);
 }
-if (KEY) { renderLog(); renderCards(); setMood(); renderPicker(); connect(); pollLoop(); loadPieces(); setInterval(loadPieces, 3000); requestAnimationFrame(frame); }
+if (KEY) { renderLog(); renderCards(); setMood(); renderPicker(); connect(); pollLoop(); loadPieces(); loadBrands(); setInterval(() => { loadPieces(); loadBrands(); }, 3000); requestAnimationFrame(frame); }
 </script>
 </body>
 </html>

@@ -11,6 +11,8 @@ import { createRoom, RoomError } from "./src/room.mjs";
 import { createVotes } from "./src/votes.mjs";
 import { VenueError } from "./src/venue.mjs";
 import { createShowpieces, ShowpieceError } from "./src/showpieces.mjs";
+import { createBrands, BrandError } from "./src/brands.mjs";
+import { seedDemoBrands } from "./src/demo-brands.mjs";
 
 /**
  * Foxlight backend: one process, one room, state in memory.
@@ -29,12 +31,15 @@ export async function startServer({
   organizerKey = process.env.ORGANIZER_KEY || randomUUID(), // no guessable default: the organizer screen is on the internet
   staticDir = process.env.STATIC_DIR, // the built fan app (src/frontend/dist), served in deploys
   heartbeatMs = 15_000,
+  demoBrands = process.env.DEMO_BRANDS !== "0", // a few made-up brands and their showpieces, for demos
   lead = 1_500,
 } = {}) {
   const STATIC_DIR = staticDir ? normalize(staticDir) : null;
   const roomNow = createRoomClock();
   const room = createRoom({ roomNow, bpm, lead });
   const showpieces = createShowpieces();
+  const brands = createBrands();
+  if (demoBrands) seedDemoBrands(brands, showpieces);
   const votes = createVotes({
     showpieces,
     now: roomNow,
@@ -80,6 +85,8 @@ export async function startServer({
     if (req.headers["x-organizer-key"] !== organizerKey) fail(401, "A valid X-Organizer-Key header is required.");
   };
 
+  const requireBrand = (req) => brands.byKey(req.headers["x-brand-key"]) ?? fail(401, "This brand link is not valid any more. Ask the organizer for a new one.");
+
   /** REST routes. Each returns [status, body]; see docs/openapi.yaml. */
   async function route(req, url, receivedAt) {
     const { pathname } = url;
@@ -120,6 +127,16 @@ export async function startServer({
         return [200, room.tap(at ?? receivedAt)];
       }
     }
+    // a brand's own page (/brand?key=...): its patterns, which wait for the organizer's approval
+    if (pathname === "/api/brand" || pathname.startsWith("/api/brand/")) {
+      const me = requireBrand(req);
+      if (method === "GET" && pathname === "/api/brand") return [200, { brand: { id: me.id, name: me.name }, showpieces: showpieces.ofBrand(me.id) }];
+      if (method === "POST" && pathname === "/api/brand/showpieces") return [201, showpieces.submit(await readBody(req), me)];
+      const own = pathname.match(/^\/api\/brand\/showpieces\/([^/]+)$/);
+      if (own && method === "PUT") return [200, showpieces.submit(await readBody(req), me, decodeURIComponent(own[1]))];
+      if (own && method === "DELETE") { showpieces.withdraw(decodeURIComponent(own[1]), me.id); return [200, { ok: true }]; }
+      return [404, { error: "Not found." }];
+    }
     if (pathname.startsWith("/api/organizer/")) {
       requireOrganizer(req);
       if (method === "PUT" && pathname === "/api/organizer/venue") return [200, { areas: room.setAreas((await readBody(req)).areas) }];
@@ -134,6 +151,23 @@ export async function startServer({
       const piece = pathname.match(/^\/api\/organizer\/showpieces\/([^/]+)$/);
       if (piece && method === "PUT") return [200, showpieces.save(await readBody(req), decodeURIComponent(piece[1]))];
       if (piece && method === "DELETE") { showpieces.remove(decodeURIComponent(piece[1])); return [200, { ok: true }]; }
+      const approve = pathname.match(/^\/api\/organizer\/showpieces\/([^/]+)\/approve$/);
+      if (approve && method === "POST") return [200, showpieces.approve(decodeURIComponent(approve[1]))];
+      // brands the organizer invited to design showpieces, each with a private link key
+      if (method === "GET" && pathname === "/api/organizer/brands") {
+        return [200, { brands: brands.list().map((b) => {
+          const mine = showpieces.ofBrand(b.id);
+          return { ...b, waiting: mine.filter((p) => p.status === "pending").length, approved: mine.filter((p) => p.status === "approved").length };
+        }) }];
+      }
+      if (method === "POST" && pathname === "/api/organizer/brands") return [201, brands.add(await readBody(req))];
+      const brand = pathname.match(/^\/api\/organizer\/brands\/([^/]+)$/);
+      if (brand && method === "DELETE") {
+        const id = decodeURIComponent(brand[1]);
+        brands.remove(id);
+        showpieces.dropBrand(id);
+        return [200, { ok: true }];
+      }
       if (method === "POST" && pathname === "/api/organizer/votes") {
         votes.startNow();
         return [202, { phase: votes.phase() }];
@@ -172,7 +206,7 @@ export async function startServer({
     }
     route(req, url, receivedAt).then(([status, body]) => sendJson(res, status, body), (error) => {
       if (Number.isInteger(error?.status)) sendJson(res, error.status, { error: error.message });
-      else if (error instanceof RoomError || error instanceof VenueError || error instanceof ShowpieceError) sendJson(res, 400, { error: error.message });
+      else if (error instanceof RoomError || error instanceof VenueError || error instanceof ShowpieceError || error instanceof BrandError) sendJson(res, 400, { error: error.message });
       else { console.error(error); sendJson(res, 500, { error: "Internal error." }); }
     });
   });

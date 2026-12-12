@@ -9,6 +9,10 @@ if (window.location.pathname === "/stage" || window.location.pathname === "/stag
 if (window.location.pathname === "/organizer" || window.location.pathname === "/organizer/") {
   window.location.replace(`/organizer.html${window.location.search}`);
 }
+// so is the page where an invited brand designs its showpieces (brand.html)
+if (window.location.pathname === "/brand" || window.location.pathname === "/brand/") {
+  window.location.replace(`/brand.html${window.location.search}`);
+}
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("App root not found");
@@ -24,6 +28,7 @@ interface PollOption {
   label: string;
   color: string;
   speed: number;
+  brand?: string; // a brand's showpiece: fans see "by <brand>"
 }
 
 interface PollData {
@@ -765,6 +770,7 @@ function renderPoll() {
               <span class="option-fill" style="width:${percent}%; background:${option.color}"></span>
               <span class="option-copy">
                 <span class="option-label">${escapeHtml(option.label)}</span>
+                ${option.brand ? `<span class="poll-brand">by ${escapeHtml(option.brand)}</span>` : ""}
                 <span class="poll-rhythm">${pulseRhythmLabel(option.speed)}</span>
               </span>
               <span class="vote-check" aria-hidden="true">${selected ? "✓" : ""}</span>
@@ -1006,6 +1012,7 @@ async function readPollResponse(response: Response): Promise<PollData> {
       label: option.label,
       color: option.color,
       speed: option.speed,
+      ...(typeof option.brand === "string" && option.brand ? { brand: option.brand.slice(0, 32) } : {}),
     };
   });
   if (options.length < 2 || options.length > 4
