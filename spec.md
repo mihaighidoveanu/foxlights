@@ -78,10 +78,14 @@ Phones never flash when a message arrives. They flash at a time on a shared cloc
 - Hackstage gets the organizer's area editor: before the show, the organizer draws and names the areas, sets their landmark labels and light delays, and the server sends the layout to phones in `welcome`.
 - For the indoor Hackstage room the default layout is the 3×3 grid, editable in the same editor.
 
+## 9. Lost connection: calm glow
+
+- **The beat laptop loses the beat or disconnects:** the show keeps the last tempo for the current bar, then every phone eases into a calm glow, a slow soft fade in the current colour. When the beat comes back, the next pattern starts on a bar line.
+- **A fan's phone loses signal:** it keeps playing on its own clock with the last beat grid it knew, then eases into the same calm glow. When it reconnects it resyncs its clock and joins the running effect at its current phase.
+- Fans never see a frozen or black screen because of a lost connection. Only blackout cues make the screen black.
+
 ## Open questions
 
-- What fans see when the beat laptop loses the beat or disconnects.
-- What a fan's phone does when it loses signal mid-show.
 - What the operator screen shows.
 
 ## Not used
