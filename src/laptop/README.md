@@ -45,6 +45,20 @@ It connects to the backend's stage socket (`/ws?role=stage&key=STAGE_KEY`), sync
 
 Steady songs, which is what bands and DJs play at a concert, track well. Music with free tempo, or that keeps speeding up, does not; the operator's tap tempo covers those. Picking the bar's "1" agrees with the reference 58 to 76% of the time on the pop and jazz songs; the small and large models also disagree with each other on that, so this is the part to watch.
 
+## See what it predicts while a song plays
+
+```sh
+.venv/bin/python tools/visualise.py song.mp3      # writes song.foxlight.html next to the song
+```
+
+Open the page in a browser and press play. Every prediction on it was made using only the music heard up to that moment, as at a live show. It shows each part on its own and all of them together on a phone:
+
+1. **Beat AI**: the beats it just heard, the beats it predicts ahead, and a check against the same AI listening to the whole song afterwards (green on time, red off).
+2. **Mood and colours** (`foxlight_laptop/mood.py`, no cloud): loudness, intensity (how busy and punchy) and brightness of the last 10 s, the mood name and the 3-colour palette.
+3. **Showpiece picks**: the 2 of Fireworks, Ocean and Lighters the vote would offer (intense music leaves Ocean out, calm music leaves Fireworks out).
+
+`--mood gemini` asks Gemini in the cloud for the mood, colours and picks instead, to compare (needs `pip install google-genai` and the key in `GEMINI_API_KEY` or `gemini_key.txt` at the repo root; the key never goes into the page). Its answers appear only when they would have arrived live; a tick box shows them as if instant.
+
 ## Not yet
 
-Mood colours, song sections and the AI's showpiece picks are the next steps; the backend already accepts `mood`, `section`, `nextBreakdownAt` and `picks` in the same message.
+Song sections are the next step, and the mood readings are not sent to the backend yet; the backend already accepts `mood`, `section`, `nextBreakdownAt` and `picks` in the same message.

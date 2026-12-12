@@ -4,3 +4,4 @@ sounddevice           # audio input from the mixer or the mic
 websockets
 numpy
 pytest
+# google-genai        # only for tools/visualise.py --mood gemini
