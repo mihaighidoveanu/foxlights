@@ -14,7 +14,7 @@ document.documentElement.dataset.deviceType = isPhoneDevice() ? "phone" : "deskt
 type Column = "Left" | "Center" | "Right";
 type Row = "Front" | "Middle" | "Back";
 type Screen = "join" | "ready" | "show";
-type ShowPhase = "loading" | "poll" | "pulse" | "error";
+type ShowPhase = "loading" | "waiting" | "poll" | "pulse" | "error";
 
 interface PollOption {
   label: string;
@@ -97,6 +97,7 @@ const pulseDurationMs = 8_000;
 const voterIdKey = "foxlight-voter-id";
 
 let pollTimer: number | undefined;
+let pollRetryTimer: number | undefined;
 let pulseTimer: number | undefined;
 let reconnectTimer: number | undefined;
 let readyTimer: number | undefined;
@@ -539,10 +540,12 @@ function updateReadyConnection(connected: boolean, message?: string) {
 
 function leaveShow() {
   window.clearInterval(pollTimer);
+  window.clearTimeout(pollRetryTimer);
   window.clearTimeout(pulseTimer);
   window.clearTimeout(reconnectTimer);
   window.clearTimeout(readyTimer);
   reconnectTimer = undefined;
+  pollRetryTimer = undefined;
   readyTimer = undefined;
   state.screen = "join";
   state.clockSync?.close();
@@ -792,7 +795,8 @@ function updatePollUI() {
   const phaseMessage = document.querySelector<HTMLElement>("#phase-message");
   if (phaseMessage) {
     phaseMessage.classList.toggle("is-vote-saved", savedVote);
-    if (state.phase === "loading") phaseMessage.textContent = "Preparing the next vote…";
+    if (state.phase === "waiting") phaseMessage.textContent = "";
+    else if (state.phase === "loading") phaseMessage.textContent = "Preparing the next vote…";
     else if (state.phase === "pulse") phaseMessage.textContent = `The crowd chose ${state.winnerLabel}`;
     else if (state.phase === "error") phaseMessage.textContent = state.error;
     else if (state.error) phaseMessage.textContent = state.error;
@@ -845,9 +849,12 @@ async function submitVote(optionIndex: number) {
 }
 
 async function initializePoll() {
+  const wasWaiting = state.phase === "waiting";
   window.clearInterval(pollTimer);
+  window.clearTimeout(pollRetryTimer);
+  pollRetryTimer = undefined;
   window.clearTimeout(pulseTimer);
-  state.phase = "loading";
+  state.phase = wasWaiting ? "waiting" : "loading";
   state.pollVisible = true;
   state.error = "";
   updatePollUI();
@@ -858,8 +865,15 @@ async function initializePoll() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ voterId: getVoterId() }),
     });
-    const poll = await readPollResponse(response);
     if (state.screen !== "show") return;
+    if (response.status === 404) {
+      state.phase = "waiting";
+      state.error = "";
+      updatePollUI();
+      pollRetryTimer = window.setTimeout(() => void initializePoll(), 5_000);
+      return;
+    }
+    const poll = await readPollResponse(response);
     state.poll = poll;
     state.pollVisible = poll.myVoteIndex === null;
     state.phase = "poll";
