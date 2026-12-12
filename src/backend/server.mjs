@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
-import { pathToFileURL } from "node:url";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
 import { createRoomClock } from "./src/clock.mjs";
 import { createRoom } from "./src/room.mjs";
@@ -25,6 +26,14 @@ export async function startServer({
     if (req.method === "GET" && url.pathname === "/api/health") {
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/demo")) {
+      // test page for deliverable 1; the real fan app lives on the frontend branch
+      readFile(fileURLToPath(new URL("./public/demo.html", import.meta.url))).then((html) => {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(html);
+      }, () => { res.writeHead(500); res.end(); });
       return;
     }
     res.writeHead(404, { "Content-Type": "application/json" });

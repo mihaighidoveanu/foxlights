@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Foxlight beat test</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 15px/1.4 system-ui, sans-serif; }
+  #light { position: fixed; inset: 0; background: #000; }
+  #hud { position: fixed; left: 12px; right: 12px; bottom: 12px; padding: 10px 12px; border-radius: 10px;
+         background: rgba(0,0,0,.6); font-variant-numeric: tabular-nums; }
+  #hud b { font-weight: 600; }
+  #stage { position: fixed; top: 12px; left: 12px; right: 12px; display: none; gap: 8px; flex-wrap: wrap;
+           padding: 10px; border-radius: 10px; background: rgba(0,0,0,.7); }
+  #stage button, #stage input { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid #555; background: #222; color: #fff; }
+  #stage input { width: 70px; }
+  #start { position: fixed; inset: 0; display: grid; place-items: center; background: #111; }
+  #start button { font: 600 20px system-ui; padding: 18px 28px; border-radius: 14px; border: 0; background: #7CF5C4; color: #111; }
+</style>
+</head>
+<body>
+<div id="light"></div>
+<div id="stage">
+  <label>BPM <input id="bpm" type="number" min="60" max="200" value="120"></label>
+  <button data-act="tempo">Set tempo</button>
+  <button data-color="#FF806E">Coral</button>
+  <button data-color="#7CF5C4">Mint</button>
+  <button data-color="#FFE66D">Lemon</button>
+  <button data-color="#6E8BFF">Blue</button>
+  <button data-act="blackout">Blackout</button>
+</div>
+<div id="hud">Connecting…</div>
+<div id="start"><button>Join the light show</button></div>
+<script>
+// Test page for deliverable 1: pulse on the server's beat using a synced clock.
+const params = new URLSearchParams(location.search);
+const stageKey = params.get("key");
+const light = document.getElementById("light");
+const hud = document.getElementById("hud");
+let offset = 0, bestRtt = Infinity, rtt = NaN, synced = false;
+let tempos = [], cues = [], pending = new Map(), nextId = 0, burst = [];
+let ws;
+
+const roomNow = () => performance.now() + offset;
+const tempoAt = (t) => { let cur = tempos[0]; for (const s of tempos) if (s.b0 <= t) cur = s; return cur; };
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  const q = stageKey ? `?role=stage&key=${encodeURIComponent(stageKey)}` : "";
+  ws = new WebSocket(`${proto}//${location.host}/ws${q}`);
+  ws.onopen = async () => {
+    burst = []; synced = false;
+    if (!stageKey) ws.send(JSON.stringify({ t: "hello", deviceId: localStorage.getItem("foxlight-device") || undefined, zone: { c: "C", r: "M" } }));
+    else ws.send(JSON.stringify({ t: "room.state" }));
+    for (let i = 0; i < 8; i++) { ping(); await new Promise(r => setTimeout(r, 100)); }
+  };
+  ws.onmessage = (e) => onMessage(JSON.parse(e.data));
+  ws.onclose = () => { hud.textContent = "Disconnected, retrying…"; setTimeout(connect, 1000); };
+}
+
+function ping() {
+  if (ws.readyState !== 1) return;
+  const id = ++nextId, t0 = performance.now();
+  pending.set(id, t0);
+  ws.send(JSON.stringify({ t: "ping", id, t0 }));
+}
+
+function onMessage(m) {
+  if (m.t === "pong") {
+    const t0 = pending.get(m.id); if (t0 === undefined) return; pending.delete(m.id);
+    const t3 = performance.now();
+    const r = (t3 - t0) - (m.t2 - m.t1), o = ((m.t1 - t0) + (m.t2 - t3)) / 2;
+    rtt = r;
+    if (!synced) {
+      burst.push({ r, o });
+      if (burst.length === 8) {
+        const best = burst.sort((a, b) => a.r - b.r).slice(0, 3).map(s => s.o).sort((a, b) => a - b);
+        offset = best[1]; bestRtt = burst[0].r; synced = true;
+      }
+    } else if (r <= 1.5 * bestRtt) {
+      const d = o - offset;
+      offset = Math.abs(d) < 50 ? offset + Math.max(-5, Math.min(5, d)) : o;
+      bestRtt = Math.min(bestRtt, r);
+    }
+  } else if (m.t === "welcome" || m.t === "room.state") {
+    if (m.deviceId) localStorage.setItem("foxlight-device", m.deviceId);
+    tempos = m.tempos || [m.tempo]; cues = m.cues || [];
+    if (m.tempo) document.getElementById("bpm").value = tempoAt(roomNow())?.bpm ?? m.tempo.bpm;
+  } else if (m.t === "tempo") {
+    tempos = tempos.filter(s => s.b0 < m.b0).concat([{ bpm: m.bpm, b0: m.b0, bpb: m.bpb }]);
+    document.getElementById("bpm").value = m.bpm;
+  } else if (m.t === "cue") {
+    cues = cues.filter(c => c.id !== m.id).concat([m]);
+  }
+}
+setInterval(ping, 20000);
+
+function frame() {
+  requestAnimationFrame(frame);
+  const now = roomNow();
+  const seg = tempoAt(now);
+  if (!synced || !seg) { light.style.background = "#000"; return; }
+  const beatMs = 60000 / seg.bpm;
+  const sinceB0 = now - seg.b0;
+  const n = Math.floor(sinceB0 / beatMs);
+  const phase = sinceB0 - n * beatMs;
+  const active = cues.filter(c => c.at <= now && now < c.at + c.dur).sort((a, b) => a.at - b.at).at(-1);
+  let color = "#000000", level = 0;
+  if (active?.fx === "blackout") level = 0;
+  else if (active?.fx === "solid") { color = active.p.color; level = 1; }
+  else if (active && sinceB0 >= 0) {
+    color = active.p.color || "#7CF5C4";
+    const downbeat = ((n % seg.bpb) + seg.bpb) % seg.bpb === 0;
+    level = (downbeat ? 1 : 0.55) * Math.exp(-phase / 110);
+  }
+  const [r, g, b] = [1, 3, 5].map(i => Math.round(parseInt(color.slice(i, i + 2), 16) * level));
+  light.style.background = `rgb(${r},${g},${b})`;
+  hud.innerHTML = `${stageKey ? "<b>Operator</b> · " : ""}<b>${seg.bpm} BPM</b> · beat ${n + 1} · `
+    + `round trip ${rtt.toFixed(0)} ms · clock offset ${offset.toFixed(0)} ms`;
+}
+
+document.querySelector("#start button").onclick = async () => {
+  document.getElementById("start").remove();
+  try { await navigator.wakeLock?.request("screen"); } catch {}
+  if (stageKey) document.getElementById("stage").style.display = "flex";
+  connect(); frame();
+};
+document.getElementById("stage").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b || ws?.readyState !== 1) return;
+  if (b.dataset.color) ws.send(JSON.stringify({ t: "cue.fire", fx: "solid", dur: 4000, p: { color: b.dataset.color } }));
+  else if (b.dataset.act === "blackout") ws.send(JSON.stringify({ t: "blackout" }));
+  else if (b.dataset.act === "tempo") ws.send(JSON.stringify({ t: "tempo.set", bpm: Number(document.getElementById("bpm").value) }));
+});
+</script>
+</body>
+</html>
