@@ -8,7 +8,7 @@ Decisions made on 2026-12-12. Background and measurements: [site-analysis.md](si
 - **Find your spot:** the phone uses its location to work out which area of the crowd the fan is in. If it can't, the fan taps their spot on a map the organizer drew, or skips and still joins in.
 - **One light, many phones:** every phone shares the same clock, so phones near each other flash together. Further back, the light follows the sound like a wave from the stage.
 - **The music runs the show:** a laptop at the sound desk listens to the band or DJ, finds the beat and recognises the build-ups and drops. The show picks its effects on its own to match.
-- **The crowd decides:** during a breakdown fans vote on what comes next, with one vote per phone. Each area glows in the colour it's choosing, and the winner floods the room.
+- **The crowd decides:** on a schedule the organizer sets, fans vote on what comes next, with one vote per phone. Each area glows in the colour it's choosing, and the winning look takes over the room at the next breakdown in the music.
 - **Never left in the dark:** a fan who joins late or reloads drops straight back into the effect that's running, with their area and vote remembered. If a connection drops, the phone eases into a calm glow until it's back.
 - **Safe by design:** flashing is gentle enough for photosensitive viewers, and a calm mode shows soft fades only.
 
@@ -74,7 +74,7 @@ Phones never flash when a message arrives. They flash at a time on a shared cloc
   - **Sparkle:** build-up.
   - **Blackout, then white:** the drop.
   - **The wave:** a breakdown or a phrase change.
-  - **Crowd vote:** opened automatically on a breakdown. The winning colour floods the room on the next bar after it closes.
+  - **Crowd vote:** opens on a fixed timer the organizer sets before the show (how often it opens and how long it stays open). While it is open, each area glows in the colour it is choosing. When it closes, the winning pattern starts at the next breakdown the laptop detects. If no breakdown arrives within a limit the organizer sets, it starts on the next bar line instead.
 - The operator keeps only safety and override controls: blackout, calm mode and tap tempo. What the operator screen shows is still open.
 
 ## 7. Reloads and voting
@@ -87,6 +87,7 @@ Phones never flash when a message arrives. They flash at a time on a shared cloc
 
 - Hackstage gets the organizer's area editor: before the show, the organizer draws and names the areas, sets their landmark labels and light delays, and the server sends the layout to phones in `welcome`.
 - For the indoor Hackstage room the default layout is the 3×3 grid, editable in the same editor.
+- The organizer's settings also hold the vote timer: how often a vote opens, how long it stays open, and how long a result may wait for a breakdown.
 
 ## 9. Lost connection: calm glow
 
