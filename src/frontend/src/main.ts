@@ -14,7 +14,7 @@ document.documentElement.dataset.deviceType = isPhoneDevice() ? "phone" : "deskt
 type Column = "Left" | "Center" | "Right";
 type Row = "Front" | "Middle" | "Back";
 type Screen = "join" | "ready" | "show";
-type ShowPhase = "loading" | "poll" | "strobe" | "error";
+type ShowPhase = "loading" | "poll" | "pulse" | "error";
 
 interface PollOption {
   label: string;
@@ -93,11 +93,11 @@ const palette = {
   peach: "#FFB38A",
 };
 
-const strobeDurationMs = 8_000;
+const pulseDurationMs = 8_000;
 const voterIdKey = "foxlight-voter-id";
 
 let pollTimer: number | undefined;
-let strobeTimer: number | undefined;
+let pulseTimer: number | undefined;
 let reconnectTimer: number | undefined;
 let readyTimer: number | undefined;
 
@@ -182,7 +182,7 @@ function renderJoin() {
         <aside class="join-options">
           <div class="notice">
             <span class="notice-icon" aria-hidden="true">i</span>
-            <p>The stage operator controls calm mode. This show may include flashing lights; skip it if you are sensitive to them.</p>
+            <p>The stage operator controls calm mode. The show uses smooth light fades; skip it if you are sensitive to changing light.</p>
           </div>
 
           <button class="join-button" id="join-button" type="button">
@@ -539,7 +539,7 @@ function updateReadyConnection(connected: boolean, message?: string) {
 
 function leaveShow() {
   window.clearInterval(pollTimer);
-  window.clearTimeout(strobeTimer);
+  window.clearTimeout(pulseTimer);
   window.clearTimeout(reconnectTimer);
   window.clearTimeout(readyTimer);
   reconnectTimer = undefined;
@@ -793,7 +793,7 @@ function updatePollUI() {
   if (phaseMessage) {
     phaseMessage.classList.toggle("is-vote-saved", savedVote);
     if (state.phase === "loading") phaseMessage.textContent = "Preparing the next vote…";
-    else if (state.phase === "strobe") phaseMessage.textContent = `The crowd chose ${state.winnerLabel}`;
+    else if (state.phase === "pulse") phaseMessage.textContent = `The crowd chose ${state.winnerLabel}`;
     else if (state.phase === "error") phaseMessage.textContent = state.error;
     else if (state.error) phaseMessage.textContent = state.error;
     else phaseMessage.textContent = state.pollVisible
@@ -846,7 +846,7 @@ async function submitVote(optionIndex: number) {
 
 async function initializePoll() {
   window.clearInterval(pollTimer);
-  window.clearTimeout(strobeTimer);
+  window.clearTimeout(pulseTimer);
   state.phase = "loading";
   state.pollVisible = true;
   state.error = "";
@@ -943,9 +943,9 @@ function startStrobe(poll: PollData) {
 
   state.pulseBeats = pulseBeatCount(winner.speed);
   state.winnerLabel = winner.label;
-  state.phase = "strobe";
+  state.phase = "pulse";
   updatePollUI();
-  strobeTimer = window.setTimeout(() => void initializePoll(), strobeDurationMs);
+  pulseTimer = window.setTimeout(() => void initializePoll(), pulseDurationMs);
 }
 
 async function readPollResponse(response: Response): Promise<PollData> {
@@ -1052,7 +1052,6 @@ function escapeHtml(value: string) {
 
 function pulseIntensity(
   roomNow: number,
-  smooth: boolean,
   requestedBeats: number,
   maxHz: number,
   peak: number,
@@ -1063,7 +1062,7 @@ function pulseIntensity(
   const periodMs = (60_000 / bpm) * beatsPerPulse;
   const elapsed = Math.max(0, roomNow - (tempo?.b0 ?? 0));
   const phase = (elapsed % periodMs) / periodMs;
-  return smooth ? peak * (0.5 - 0.5 * Math.cos(phase * Math.PI * 2)) : phase < 0.6 ? peak : 0;
+  return peak * (0.5 - 0.5 * Math.cos(phase * Math.PI * 2));
 }
 
 function startLightCanvas() {
@@ -1090,9 +1089,9 @@ function startLightCanvas() {
     const pulseMaxHz = calmMode ? 1 : 2;
     const pulsePeak = calmMode ? 0.4 : 1;
     let color: string | CanvasGradient = calmMode ? "#000000" : palette.night;
-    if (state.phase === "strobe") {
+    if (state.phase === "pulse") {
       const pulseColor = state.operatorColor ?? "#FFFFFF";
-      color = scaleFromBlack(pulseColor, pulseIntensity(roomNow, true, state.pulseBeats, pulseMaxHz, pulsePeak));
+      color = scaleFromBlack(pulseColor, pulseIntensity(roomNow, state.pulseBeats, pulseMaxHz, pulsePeak));
     }
 
     const cue = activeCues.find((item) => item.fx === "blackout") ?? activeCues.at(-1);
@@ -1110,32 +1109,29 @@ function startLightCanvas() {
         color = gradient;
         background = `linear-gradient(135deg, ${colors.join(", ")})`;
       } else if (cue.fx === "beat") {
-        if (state.phase !== "strobe") {
+        if (state.phase !== "pulse") {
           const pulseColor = state.operatorColor ?? "#FFFFFF";
           if (calmMode && !isCalmBeat(cue.at)) {
             color = "#000000";
           } else {
             const progress = Math.max(0, Math.min(1, (roomNow - cue.at) / Math.max(1, cue.dur)));
-            const intensity = calmMode ? 0.4 * (0.5 - 0.5 * Math.cos(progress * Math.PI * 2)) : 1;
+            const intensity = (calmMode ? 0.4 : 1) * (0.5 - 0.5 * Math.cos(progress * Math.PI * 2));
             color = scaleFromBlack(pulseColor, intensity);
           }
         }
         background = typeof color === "string" ? color : "#000000";
       } else if (cue.fx === "calm") {
         const calmColor = state.operatorColor ?? cue.p.color ?? "#6E5BA8";
-        color = scaleFromBlack(calmColor, pulseIntensity(roomNow, true, 4, 0.5, 0.3));
+        color = scaleFromBlack(calmColor, pulseIntensity(roomNow, 4, 0.5, 0.3));
         background = typeof color === "string" ? color : "#000000";
       } else if (cue.fx === "fireworks" || cue.fx === "ocean" || cue.fx === "lighters") {
         const pulseColor = state.operatorColor ?? "#FFFFFF";
         const beats = cue.p.speed === undefined ? state.pulseBeats : pulseBeatCount(cue.p.speed);
-        color = scaleFromBlack(pulseColor, pulseIntensity(roomNow, true, beats, pulseMaxHz, pulsePeak));
+        color = scaleFromBlack(pulseColor, pulseIntensity(roomNow, beats, pulseMaxHz, pulsePeak));
         background = typeof color === "string" ? color : "#000000";
       } else if ((cue.fx === "pulse" || cue.fx === "strobe") && cue.p.color) {
-        if (cue.fx === "strobe" && !calmMode) {
-          color = scaleFromBlack(cue.p.color, pulseIntensity(roomNow, false, state.pulseBeats, cue.p.hz ?? 2, 1));
-        } else {
-          color = scaleFromBlack(cue.p.color, pulseIntensity(roomNow, true, state.pulseBeats, pulseMaxHz, pulsePeak));
-        }
+        const maxHz = cue.fx === "strobe" ? Math.min(cue.p.hz ?? pulseMaxHz, pulseMaxHz) : pulseMaxHz;
+        color = scaleFromBlack(cue.p.color, pulseIntensity(roomNow, state.pulseBeats, maxHz, pulsePeak));
         background = typeof color === "string" ? color : "#000000";
       } else {
         color = cue.p.color ?? color;

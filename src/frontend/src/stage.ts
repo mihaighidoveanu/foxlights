@@ -76,15 +76,15 @@ function renderStage() {
               <option value="gradient">Custom gradient</option>
               <option value="glow">Glow</option>
               <option value="pulse" selected>Pulse (smooth, music-synced)</option>
-              <option value="strobe">Strobe (max 2 Hz)</option>
+              <option value="strobe">Fast pulse (smooth fade, max 2 Hz)</option>
             </select>
           </label>
           <label>Background
             <span class="fixed-black"><i aria-hidden="true"></i>Black (#000000), fixed</span>
           </label>
-          <label>Pulse / flash color <input id="cue-color" type="color" value="#ffffff" /></label>
+          <label>Pulse color <input id="cue-color" type="color" value="#ffffff" /></label>
           <button class="secondary-button" id="reset-pulse-color" type="button">Reset pulse color</button>
-          <label id="strobe-rate-field" hidden>Flash rate
+          <label id="strobe-rate-field" hidden>Maximum pulse rate
             <select id="cue-hz">
               <option value="1">1 Hz</option>
               <option value="2">2 Hz</option>
@@ -204,7 +204,7 @@ function renderStage() {
       return;
     }
     if (effect === "strobe" && hz !== 1 && hz !== 2) {
-      if (controlStatus) controlStatus.textContent = "Choose a flash rate of 1 or 2 Hz.";
+      if (controlStatus) controlStatus.textContent = "Choose a maximum pulse rate of 1 or 2 Hz.";
       return;
     }
     if (socket.readyState !== WebSocket.OPEN) {
@@ -476,15 +476,15 @@ function renderStage() {
       const tempo = tempos.filter((segment) => segment.b0 <= now).at(-1) ?? tempos[0];
       const bpm = tempo?.bpm ?? 120;
       const beatStart = tempo?.b0 ?? 0;
-      const pulse = (beats: number, maxHz: number, smooth: boolean, peak: number) => {
+      const pulse = (beats: number, maxHz: number, peak: number) => {
         const beatsPerPulse = Math.max(beats, Math.ceil(bpm / (60 * maxHz)));
         const period = (60_000 / bpm) * beatsPerPulse;
         const phase = (Math.max(0, now - beatStart) % period) / period;
-        return smooth ? peak * (0.5 - 0.5 * Math.cos(phase * Math.PI * 2)) : phase < 0.6 ? peak : 0;
+        return peak * (0.5 - 0.5 * Math.cos(phase * Math.PI * 2));
       };
       const beatColor = operatorColor ?? "#ffffff";
       const calmColor = operatorColor ?? "#6E5BA8";
-      const calmIntensity = pulse(4, 0.5, true, 0.3);
+      const calmIntensity = pulse(4, 0.5, 0.3);
       const gradients = new Map<string, CanvasGradient>();
       const gradient = (cue: StageCue) => {
         const colors = cue.p.colors;
@@ -503,28 +503,28 @@ function renderStage() {
         if (!selected) {
           return calmActive
             ? { color: scaleFromBlack(calmColor, calmIntensity), shadow: calmColor, intensity: calmIntensity }
-            : { color: scaleFromBlack(beatColor, pulse(1, 2, true, 1)), shadow: beatColor, intensity: 1 };
+            : { color: scaleFromBlack(beatColor, pulse(1, 2, 1)), shadow: beatColor, intensity: 1 };
         }
         if (selected.fx === "gradient") return { color: gradient(selected), shadow: selected.p.colors?.[0] ?? "#000000", intensity: 1 };
         if (selected.fx === "calm") return { color: scaleFromBlack(calmColor, calmIntensity), shadow: calmColor, intensity: calmIntensity };
         if (selected.fx === "beat") {
           const color = selected.p.color ?? beatColor;
-          const intensity = calmActive
-            ? 0.4 * (0.5 - 0.5 * Math.cos(Math.max(0, now - selected.at) / Math.max(1, selected.dur) * Math.PI * 2))
-            : 1;
+          const peak = calmActive ? 0.4 : 1;
+          const intensity = peak * (0.5 - 0.5 * Math.cos(Math.max(0, now - selected.at) / Math.max(1, selected.dur) * Math.PI * 2));
           return { color: scaleFromBlack(color, intensity), shadow: color, intensity };
         }
         if (["fireworks", "ocean", "lighters"].includes(selected.fx)) {
           const color = operatorColor ?? "#FFFFFF";
           const beats = selected.p.speed === undefined ? 1 : selected.p.speed >= 0.6 ? 1 : selected.p.speed >= 0.3 ? 2 : 4;
-          const intensity = pulse(beats, calmActive ? 1 : 2, true, calmActive ? 0.4 : 1);
+          const intensity = pulse(beats, calmActive ? 1 : 2, calmActive ? 0.4 : 1);
           return { color: scaleFromBlack(color, intensity), shadow: color, intensity };
         }
         if (selected.fx === "pulse" || selected.fx === "strobe") {
           const color = selected.p.color ?? beatColor;
-          const intensity = selected.fx === "strobe" && !calmActive
-            ? pulse(1, selected.p.hz ?? 2, false, 1)
-            : pulse(1, calmActive ? 1 : 2, calmActive || selected.fx !== "strobe", calmActive ? 0.4 : 1);
+          const maxHz = selected.fx === "strobe"
+            ? Math.min(selected.p.hz ?? 2, calmActive ? 1 : 2)
+            : calmActive ? 1 : 2;
+          const intensity = pulse(1, maxHz, calmActive ? 0.4 : 1);
           return { color: scaleFromBlack(color, intensity), shadow: color, intensity };
         }
         const color = selected.p.color ?? "#000000";

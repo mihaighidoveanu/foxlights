@@ -44,7 +44,6 @@ export function createRoom({
   beatColor = "#FFFFFF",
   offBeatColor = "#FFFFFF",
   calmColor = "#6E5BA8",
-  flashMs = 150,
   restSeenMs = REST_SEEN_MS,
   sourceTimeoutMs = 4_000,
   venue = createVenue(),
@@ -54,7 +53,7 @@ export function createRoom({
 
   const startAt = roomNow() + lead;
   const segments = [{ bpm, b0: startAt, bpb }];
-  // Running cues go to late joiners; beat flashes are transient events sent separately.
+  // Running cues go to late joiners; beat fades are transient events sent separately.
   const cues = [];
   let lastFlashAt = Number.NEGATIVE_INFINITY;
   const connections = new Set();
@@ -132,31 +131,33 @@ export function createRoom({
     for (let at = nextBeatAfter(lastFlashAt); at < horizon; at = nextBeatAfter(at)) {
       lastFlashAt = at;
       if (at < now) continue;
-      const flash = beatFlash(at);
-      if (flash) broadcast({ t: "cue", ...flash });
+      const pulse = beatPulse(at);
+      if (pulse) broadcast({ t: "cue", ...pulse });
     }
   }
 
   /** Whole-crowd cues pause the beat; calm, area cues and glows let it run underneath. */
   const pausesBeat = (c) => !c.areas && c.fx !== "glow" && c.fx !== "calm";
 
-  /** The flash cue for a beat at room time `at`, or null if it should not flash. */
-  function beatFlash(at) {
+  /** A smooth beat pulse cue, or null when this beat is outside the rate limit. */
+  function beatPulse(at) {
     const seg = tempoAt(segments, at);
     const n = Math.round((at - seg.b0) / beatMs(seg));
-    const flashStride = Math.max(1, Math.ceil(seg.bpm / (60 * MAX_FLASH_HZ)));
-    if (n % flashStride !== 0) return null;
+    const pulseStride = Math.max(1, Math.ceil(seg.bpm / (60 * MAX_FLASH_HZ)));
+    if (n % pulseStride !== 0) return null;
     if (cues.some((c) => pausesBeat(c) && c.at <= at && at < c.at + c.dur)) return null;
     const color = operatorColor ?? (n % seg.bpb === 0 ? beatColor : offBeatColor);
-    return { id: `beat-${Math.round(at)}`, at, fx: "beat", dur: flashMs, p: { color } };
+    const nextSegmentAt = segments.find((segment) => segment.b0 > at)?.b0 ?? Number.POSITIVE_INFINITY;
+    const dur = Math.min(beatMs(seg) * pulseStride, nextSegmentAt - at);
+    return { id: `beat-${Math.round(at)}`, at, fx: "beat", dur, p: { color } };
   }
 
-  /** Beat flashes from `from` up to `to`, for clients that poll instead of listening. */
+  /** Beat fades from `from` up to `to`, for clients that poll instead of listening. */
   function upcomingBeats(from, to) {
     const out = [];
     for (let at = nextBeatAfter(from - 1e-6); at < to; at = nextBeatAfter(at)) {
-      const flash = beatFlash(at);
-      if (flash) out.push(flash);
+      const pulse = beatPulse(at);
+      if (pulse) out.push(pulse);
     }
     return out;
   }
@@ -401,7 +402,7 @@ export function createRoom({
     return { area: device.area, delayMs: delayOf(device.area) };
   }
 
-  /** Everything a polling phone needs: beat grid, its cues, beat flashes ahead. */
+  /** Everything a polling phone needs: beat grid, its cues, and beat fades ahead. */
   function showState(device) {
     const now = roomNow();
     return {

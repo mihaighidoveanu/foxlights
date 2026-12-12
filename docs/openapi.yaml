@@ -125,7 +125,7 @@ paths:
       tags: [Show]
       summary: What to show next
       description: |
-        Poll every cfg.pollMs (1 s). Returns the beat grid, running and scheduled cues, and the beat flashes
+        Poll every cfg.pollMs (1 s). Returns the beat grid, running and scheduled cues, and smooth beat fades
         for the next pollMs + leadMs, so a phone that polls on time never misses a beat.
         Paint the latest cue whose at <= roomNow < at + dur; a blackout cue wins over all others.
         Passing deviceId keeps the phone listed on the operator screen and adds the cues for its area.
@@ -431,8 +431,8 @@ components:
         fx:
           type: string
           description: |
-            beat = one 150 ms beat flash; solid = colour; gradient = linear gradient with 2–5 p.colors;
-            strobe = colour flashing at p.hz (at most 2);
+            beat = smooth black-to-colour-to-black fade over a beat interval; solid = colour; gradient = linear gradient with 2–5 p.colors;
+            strobe = smooth pulse at p.hz or slower (at most 2 Hz);
             pulse = smooth pulse from black to p.color over two room-tempo beats;
             glow = soft colour (vote leaning, per area);
             calm = slow soft fade in p.color (calm mode, or the beat laptop went quiet);

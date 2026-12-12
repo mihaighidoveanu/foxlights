@@ -10,7 +10,7 @@ This is the contract between the fan and operator pages (frontend) and the serve
 | The organizer's areas | `GET /api/venue`: names, landmarks, outlines for opt-in phone-side location matching, light delays |
 | Join or rejoin | `POST /api/fans` with an `areaId` (or the 3×3 `zone`, or nothing to skip) |
 | Change area | `PUT /api/fans/{deviceId}/area` |
-| What to show next | `GET /api/show` every second: beat grid, cues, and the beat flashes for the next 2.5 s |
+| What to show next | `GET /api/show` every second: beat grid, cues, and smooth beat fades for the next 2.5 s |
 | Vote | `POST /api/poll/reinitialize`, `/status`, `/vote` |
 | Operator | `GET /api/stage/state`, `POST /api/stage/cues` (whole crowd or chosen areas), `/tempo`, `/tap`, `/calm`, `/blackout`, with an `X-Stage-Key` header |
 | Organizer | `PUT /api/organizer/venue` (area editor), `GET`/`PUT /api/organizer/settings` (vote timer), `POST /api/organizer/votes` (start a vote now), with an `X-Organizer-Key` header |
@@ -19,9 +19,9 @@ This is the contract between the fan and operator pages (frontend) and the serve
 
 The fan page requests location only after the user taps **Use my location**. It matches coordinates against venue outlines in the browser and sends only the resulting area ID; denied, unavailable, or unmatched locations fall back to the manual zone picker.
 
-The default fan pulse is black → white → black, synchronized to the room beat and the poll winner's rhythm. Calm mode starts enabled and is controlled only by the stage operator; phones receive the setting but cannot change it. An operator pulse/strobe cue sets the room's in-memory `operatorColor`; it overrides white until the operator resets it or the backend restarts. Reset also cancels active operator pulse/strobe cues.
+The default fan pulse is black → white → black, synchronized to the room beat and the poll winner's rhythm. Calm mode starts enabled and is controlled only by the stage operator; phones receive the setting but cannot change it. An operator pulse cue (including the legacy strobe cue) sets the room's in-memory `operatorColor`; it overrides white until the operator resets it or the backend restarts. Reset also cancels active operator pulse cues.
 
-**REST and timing.** Phones flash on time even with REST, because everything is sent ahead: the beat grid and beat flashes cover the next 2.5 s, and operator cues start at least 1.5 s ahead. Polling has two costs:
+**REST and timing.** Phones fade on beat with REST, because everything is sent ahead: the beat grid and smooth fade cues cover the next 2.5 s, and operator cues start at least 1.5 s ahead. Polling has two costs:
 - A blackout reaches a phone up to one poll later, about 1 s, instead of at once.
 - The server handles one request per phone per second. That is about 300 a second at Hackstage, which is easy; a festival would need several server copies.
 
@@ -76,8 +76,8 @@ A ping with a non-integer `id` or a non-numeric `t0` gets no pong.
 |---|---|---|
 | `welcome` | `cid`, `pixel`, `x`, `y`, `roomTime`, `tempo`, `tempos`, `cues`, `calm`, `poll: null`, `cfg: { pingMs, maxFlashHz, leadMs }`, `operatorColor`, `seq`; added fields: `deviceId`, `area` (an area id, or `null`), `delayMs` (the area's light delay, to add to every cue time) | Reply to `hello`, within 3.5 s |
 | `cue` | `id`, `at`, `fx`, `dur`, `p: { color?, colors?, hz?, speed?, intensity? }`, optional `areas`, `seq` | Ahead of time: show the selected effect from `at` until `at + dur`; gradients use 2–5 colors in `p.colors`. A cue with the same `id` replaces the earlier one. Area cues reach only phones in those areas |
-| `operator.color` | `color: "#RRGGBB"`, `seq` | Broadcast when an operator fires a pulse/strobe cue; stays the room's pulse accent until reset or backend restart |
-| `operator.color.reset` | `seq` | Clears the room pulse accent and active operator pulse/strobe cues; phones return to black → white → black |
+| `operator.color` | `color: "#RRGGBB"`, `seq` | Broadcast when an operator fires a pulse cue; stays the room's pulse accent until reset or backend restart |
+| `operator.color.reset` | `seq` | Clears the room pulse accent and active operator pulse cues; phones return to black → white → black |
 | `tempo` | `bpm`, `b0`, `bpb`, `seq` | When the tempo changes. The new grid starts at `b0`, a future bar line; beats before `b0` keep the old grid |
 | `heartbeat` | `roomTime`, `seq` | Every 15 s, to keep the connection alive |
 | `error` | `error: string` | When a message is rejected |
@@ -86,17 +86,17 @@ A ping with a non-integer `id` or a non-numeric `t0` gets no pong.
 
 | fx | Meaning |
 |---|---|
-| `beat` | One beat flash, 150 ms long. The server sends one per beat, about 1.5 s ahead, using the operator pulse accent or white by default. Calm mode fades and dims these flashes, skipping beats as needed to stay at or below 1 Hz. Above 120 BPM the server sends only every other beat. Beat cues are not repeated in `welcome.cues` |
-| `solid` | Operator colour for `dur` ms, starting on the next bar line at least 1.5 s ahead. No beat flashes are sent while it shows |
+| `beat` | Smooth black-to-color-to-black fade over the beat interval, sent about 1.5 s ahead with the operator accent or white by default. The server spaces pulses to stay at or below 2 Hz; calm mode dims them and caps them at 1 Hz. Beat cues are not repeated in `welcome.cues` |
+| `solid` | Operator colour for `dur` ms, starting on the next bar line at least 1.5 s ahead. No beat pulses are sent while it shows |
 | `gradient` | Static full-screen linear gradient from 2–5 validated `p.colors`, starting on the next bar line; the stage UI fixes the first stop to black |
 | `pulse` | Smooth pulse from black to `p.color`, synchronized to the room beat and the crowd poll's selected rhythm. Calm mode dims it and caps it at 1 Hz |
-| `strobe` | Follows room BPM and the crowd's selected rhythm, with `p.hz` as a maximum rate (never above 2 Hz). Calm mode replaces the flash with a dim smooth pulse capped at 1 Hz |
-| `glow` | Soft colour, usually for one area: while a vote is open, each area glows in the colour of the option it leans toward. The beat keeps flashing over it |
+| `strobe` | Legacy cue name rendered only as a smooth fade pulse; follows room BPM with `p.hz` as a maximum rate (never above 2 Hz). Calm mode dims it and caps it at 1 Hz |
+| `glow` | Soft colour, usually for one area: while a vote is open, each area glows in the colour of the option it leans toward. The beat continues as a smooth fade |
 | `calm` | Slow dim fade in/out of `p.color` (at most 0.5 Hz and 30% intensity), starting at once. From the operator's calm mode, or when the beat laptop goes quiet. Ended by the same cue `id` with a `dur` that ends now |
 | `fireworks`, `ocean`, `lighters` | The winning showpiece, sent 10 s ahead, playing for one phrase (8 bars). The frontend pulses the operator accent or white, using `p.speed` to follow the selected rhythm |
 | `blackout` | Black for `dur` ms, starting at once. It wins over any other cue |
 
-The current frontend paints the latest running cue, with blackout first. That is all the beat needs, so it already flashes on the beat with no changes.
+The current frontend paints the latest running cue, with blackout first. Beat cues fade smoothly through a full room-beat interval; no effect uses an abrupt on/off flash.
 
 **Using `tempo` (optional for the frontend):** beat `n` lands at `b0 + n × 60000 / bpm`. A page that wants its own beat animations can draw them from `tempo` instead of `beat` cues. The `demo.html` test page does this.
 
@@ -105,8 +105,8 @@ The current frontend paints the latest running cue, with blackout first. That is
 | Direction | Message | Fields | Effect |
 |---|---|---|---|
 | stage → server | `room.state` | none | Asks for the current state |
-| stage → server | `cue.fire` | `fx: "solid"｜"gradient"｜"pulse"｜"strobe"｜"glow"`, `dur` (500–60000 ms), `p: { color: "#RRGGBB", colors?: ["#RRGGBB", ...], hz? }` | Broadcasts a `cue` on the next bar; pulse/strobe cues also set the room's default pulse accent |
-| stage → server | `operator.color.reset` | none | Clears the accent and active operator pulse/strobe cues, returning fans to black → white → black |
+| stage → server | `cue.fire` | `fx: "solid"｜"gradient"｜"pulse"｜"strobe"｜"glow"`, `dur` (500–60000 ms), `p: { color: "#RRGGBB", colors?: ["#RRGGBB", ...], hz? }` | Broadcasts a `cue` on the next bar; pulse cues (including legacy strobe) also set the room's default pulse accent |
+| stage → server | `operator.color.reset` | none | Clears the accent and active operator pulse cues, returning fans to black → white → black |
 | stage → server | `tempo.set` | `bpm` (clamped to 60–600) | Sets a manual tempo override and broadcasts the new grid for the next bar |
 | stage → server | `tempo.follow` | none | Clears the manual override; the next beat-laptop analysis sets tempo again |
 | stage → server | `blackout` | none | Broadcasts a `blackout` cue at once |
@@ -118,7 +118,7 @@ The current frontend paints the latest running cue, with blackout first. That is
 | server → stage | `tempo.mode` | `manual: boolean`, `seq` | Reports whether manual tempo overrides music analysis |
 
 A stage-set tempo stays authoritative while the beat laptop continues sending mood, section, and breakdown analysis. Use **Follow music tempo** to let the next valid laptop analysis update the beat grid again.
-The stage exposes a BPM slider and numeric input (60–600 BPM); both show pending tempo changes scheduled for the next bar. At high tempos the backend skips enough beat flashes to remain at or below 2 Hz.
+The stage exposes a BPM slider and numeric input (60–600 BPM); both show pending tempo changes scheduled for the next bar. At high tempos the backend spaces beat fades to remain at or below 2 Hz.
 The live crowd dots follow scheduled cues, each client's area color, room tempo, and operator calm setting.
 
 ## Poll API (HTTP, JSON)
@@ -179,4 +179,4 @@ The real backend runs on its own with a fixed beat, so it can stand in as the mo
 
 ## Checking the contract
 
-`src/backend/test/` checks the backend side: `server.test.mjs` and `poll.test.mjs` cover the message and response shapes above. The frontend branch was also run unchanged against this backend: join, beat flashes, vote, and the operator page with its crowd count.
+`src/backend/test/` checks the backend side: `server.test.mjs` and `poll.test.mjs` cover the message and response shapes above. The frontend branch was also run unchanged against this backend: join, smooth beat fades, vote, and the operator page with its crowd count.

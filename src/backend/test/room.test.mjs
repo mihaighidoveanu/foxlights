@@ -34,27 +34,27 @@ test("calm mode starts enabled for the operator and phones", () => {
   assert.equal(join(room, fan).calm, true);
 });
 
-test("beat flashes go out ahead of time, one short cue per beat, never inside the lead window", () => {
+test("beat pulses go out ahead of time with smooth one-beat timing", () => {
   const clock = fakeClock();
   const room = createRoom({ roomNow: clock.now, bpm: 120, lead: 1_500 });
   const fan = fakeConn();
   join(room, fan);
   const { b0 } = room.tempo();
   for (clock.t = 0; clock.t <= 6_000; clock.t += 250) room.scheduleBeats();
-  const flashes = fan.sent.filter((m) => m.t === "cue" && m.fx === "beat");
-  const times = flashes.map((f) => f.at);
+  const pulses = fan.sent.filter((m) => m.t === "cue" && m.fx === "beat");
+  const times = pulses.map((cue) => cue.at);
   assert.deepEqual(times.slice(0, 4), [b0, b0 + 500, b0 + 1_000, b0 + 1_500]);
-  assert.equal(new Set(times).size, times.length, "each beat flashed once");
-  for (const f of flashes) {
-    assert.ok(f.dur > 0 && f.dur < 500, "short flash");
-    assert.match(f.p.color, /^#[\da-f]{6}$/i);
+  assert.equal(new Set(times).size, times.length, "each beat pulse is sent once");
+  for (const cue of pulses) {
+    assert.equal(cue.dur, 500, "the fade spans the beat interval");
+    assert.match(cue.p.color, /^#[\da-f]{6}$/i);
   }
-  // sent at least the lead time ahead: the last flash is no later than now + lead
+  // Sent at least the lead time ahead: the last pulse is no later than now + lead.
   assert.ok(times.at(-1) < 6_000 + 1_500);
   assert.ok(times.at(-1) >= 6_000 + 1_500 - 500);
 });
 
-test("beat flashes default to white", () => {
+test("beat pulses default to white", () => {
   const clock = fakeClock();
   const room = createRoom({ roomNow: clock.now, bpm: 120 });
   const fan = fakeConn();
@@ -65,7 +65,7 @@ test("beat flashes default to white", () => {
   assert.deepEqual(new Set(colors), new Set(["#FFFFFF"]));
 });
 
-test("beat flashes follow a tempo change from its first bar", () => {
+test("beat fades follow a tempo change from its first bar", () => {
   const clock = fakeClock();
   const room = createRoom({ roomNow: clock.now, bpm: 120, lead: 1_500 });
   const fan = fakeConn();
@@ -104,7 +104,7 @@ test("manual stage tempo overrides music analysis until music-following is resto
   assert.equal(room.tempoAt(2_000).bpm, 150);
 });
 
-test("no beat flashes while an operator colour or blackout is showing", () => {
+test("beat fades pause while an operator colour or blackout is showing", () => {
   const clock = fakeClock();
   const room = createRoom({ roomNow: clock.now, bpm: 120, lead: 1_500 });
   const fan = fakeConn();
@@ -120,7 +120,7 @@ test("no beat flashes while an operator colour or blackout is showing", () => {
   assert.ok(fan.sent.some((m) => m.fx === "beat" && m.at >= solid.at + solid.dur), "beat comes back after");
 });
 
-test("fast songs skip enough beats to keep flashes at or below 2 per second", () => {
+test("fast songs space smooth beat pulses at or below 2 per second", () => {
   const clock = fakeClock();
   const room = createRoom({ roomNow: clock.now, bpm: 180 });
   const fan = fakeConn();
@@ -130,7 +130,7 @@ test("fast songs skip enough beats to keep flashes at or below 2 per second", ()
   for (let i = 1; i < times.length; i += 1) assert.ok(times[i] - times[i - 1] >= 500 - 1e-6);
 });
 
-test("600 BPM beat flashes remain capped at 2 Hz", () => {
+test("600 BPM smooth beat pulses remain capped at 2 Hz", () => {
   const clock = fakeClock();
   const room = createRoom({ roomNow: clock.now, bpm: 600 });
   const fan = fakeConn();
@@ -141,7 +141,7 @@ test("600 BPM beat flashes remain capped at 2 Hz", () => {
   for (let i = 1; i < times.length; i += 1) assert.ok(times[i] - times[i - 1] >= 500 - 1e-6);
 });
 
-test("beat flashes are not kept in the running cue list", () => {
+test("beat pulses are not kept in the running cue list", () => {
   const clock = fakeClock();
   const room = createRoom({ roomNow: clock.now });
   join(room, fakeConn());
@@ -345,7 +345,7 @@ test("heartbeat goes to every connected client", () => {
   for (const c of [...fans, stage]) assert.ok(c.last("heartbeat"));
 });
 
-test("strobe is clamped to 2 Hz", () => {
+test("legacy strobe pulse rate is clamped to 2 Hz", () => {
   const room = createRoom({ roomNow: fakeClock().now });
   const stage = fakeConn("stage");
   room.addConnection(stage);
