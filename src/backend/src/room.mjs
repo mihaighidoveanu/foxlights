@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { barMs, beatMs, changeTempo, MAX_BPM, MIN_BPM, tempoAt } from "./beat.mjs";
+import { areaCues } from "./patterns.mjs";
 import { cueTime } from "./schedule.mjs";
 import { createVenue, VenueError } from "./venue.mjs";
 
@@ -411,6 +412,20 @@ export function createRoom({
     return addCue({ id: id ?? `show-${++cueCount}`, fx, at, dur, p: { ...p } });
   }
 
+  /**
+   * Play a moving crowd pattern (patterns.mjs): the whole crowd goes dark, and each
+   * area lights when the pattern passes over it, in time with the beat at `at`.
+   */
+  function playPattern({ id, fx, at, dur, p }, piece) {
+    const base = addCue({ id: id ?? `show-${++cueCount}`, fx: "pattern", at, dur, p: { color: "#000000", label: p?.label ?? piece.label, ...(piece.brand ? { brand: piece.brand } : {}) } });
+    const ms = beatMs(tempoAt(segments, at));
+    // calm mode keeps it dim, as it does every other light
+    const calm = Boolean(operatorCalm || sourceCalm);
+    const lights = areaCues(piece.moves, venue.areas(), { at, dur, beatMs: ms, brightness: piece.brightness * (calm ? 0.4 : 1) });
+    lights.forEach((l, i) => addCue({ id: `${base.id}-${l.area}-${i}`, fx: "pattern", at: l.at, dur: l.dur, areas: [l.area], p: { color: l.color } }));
+    return base;
+  }
+
   /** While a vote is open, each area glows in the colour it is leaning toward. */
   function showLean({ pollId, until, areas }) {
     const now = roomNow();
@@ -578,6 +593,7 @@ export function createRoom({
     nextPhraseAtOrAfter,
     phraseMs: (at) => barMs(tempoAt(segments, at)) * PHRASE_BARS,
     playShowpiece,
+    playPattern,
     showLean,
     heartbeat() {
       broadcast({ t: "heartbeat", roomTime: roomNow() });

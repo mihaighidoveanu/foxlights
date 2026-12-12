@@ -10,6 +10,8 @@
  * approval lets the AI offer them. A brand's later change waits for approval again.
  */
 
+import { checkMoves, PatternError } from "./patterns.mjs";
+
 export class ShowpieceError extends Error {}
 
 export const FEELINGS = Object.freeze(["joyful", "epic", "dark", "calm", "tender"]);
@@ -39,6 +41,12 @@ function check(input, id) {
   if (!Number.isFinite(input.brightness) || input.brightness < 0.2 || input.brightness > 1) throw new ShowpieceError("Brightness must be from 0.2 to 1.");
   if (!Number.isFinite(input.energy) || input.energy < 0 || input.energy > 1) throw new ShowpieceError("The music it suits must be from 0 (calm) to 1 (intense).");
   const feel = input.feel ?? null;
+  // a moving crowd pattern (patterns.mjs): its colours are its moves' colours
+  let moves;
+  if (input.moves !== undefined && input.moves !== null) {
+    try { moves = checkMoves(input.moves); } catch (e) { if (e instanceof PatternError) throw new ShowpieceError(e.message); throw e; }
+    input = { ...input, colors: [...new Set(moves.map((m) => m.color))].slice(0, 3) };
+  }
   if (feel !== null && !FEELINGS.includes(feel)) throw new ShowpieceError(`The feeling must be one of: ${FEELINGS.join(", ")}.`);
   return {
     id,
@@ -53,13 +61,14 @@ function check(input, id) {
     brand: null,
     brandId: null,
     status: "approved",
+    ...(moves ? { moves } : {}),
   };
 }
 
 export function createShowpieces() {
   let list = DEFAULT_SHOWPIECES.map((s) => ({ ...s, colors: [...s.colors] }));
   let count = 0;
-  const copy = (s) => ({ ...s, colors: [...s.colors] });
+  const copy = (s) => ({ ...s, colors: [...s.colors], ...(s.moves ? { moves: s.moves.map((m) => ({ ...m, path: m.path.map((p) => ({ ...p })) })) } : {}) });
   const enabled = () => list.filter((s) => s.on && s.status === "approved");
 
   const atLeastTwo = (after) => {

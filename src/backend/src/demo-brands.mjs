@@ -8,7 +8,16 @@ export const DEMO_BRANDS = Object.freeze([
   {
     name: "ColaCoca",
     approved: true,
-    piece: { label: "Fizz Rush", icon: "\u{1F964}", colors: ["#D8142A", "#FFF4F0"], beats: 1, brightness: 0.95, energy: 0.8, feel: "joyful" },
+    // a moving crowd pattern: a red wave rolls back from the stage, then white bursts fizz up on the drop
+    piece: {
+      label: "Fizz Rush", icon: "\u{1F964}", colors: ["#D8142A"], beats: 1, brightness: 0.95, energy: 0.8, feel: "joyful",
+      moves: [
+        { color: "#D8142A", at: 0, size: 0.3, trail: 1.5, path: [{ t: 0, x: 0.5, y: 0 }, { t: 8, x: 0.5, y: 1 }] },
+        { color: "#FFF4F0", at: 8, size: 0.25, trail: 2, path: [{ t: 0, x: 0.25, y: 0.35 }] },
+        { color: "#FFF4F0", at: 10, size: 0.25, trail: 2, path: [{ t: 0, x: 0.75, y: 0.6 }] },
+        { color: "#FFF4F0", at: 12, size: 0.3, trail: 2, path: [{ t: 0, x: 0.5, y: 0.45 }] },
+      ],
+    },
   },
   {
     name: "Pizza Hat",
@@ -18,7 +27,14 @@ export const DEMO_BRANDS = Object.freeze([
   {
     name: "Bull Wings",
     approved: false,
-    piece: { label: "Wings Up", icon: "\u{26A1}", colors: ["#1C2A5E", "#D3123F", "#F5C51A"], beats: 1, brightness: 1, energy: 0.95, feel: "epic" },
+    // a moving crowd pattern: a gold spotlight zig-zags from the back up to the stage
+    piece: {
+      label: "Wings Up", icon: "\u{26A1}", colors: ["#F5C51A"], beats: 1, brightness: 1, energy: 0.95, feel: "epic",
+      moves: [
+        { color: "#F5C51A", at: 0, size: 0.22, trail: 1, path: [{ t: 0, x: 0.1, y: 0.95 }, { t: 3, x: 0.9, y: 0.7 }, { t: 6, x: 0.1, y: 0.4 }, { t: 9, x: 0.9, y: 0.15 }, { t: 11, x: 0.5, y: 0 }] },
+        { color: "#D3123F", at: 11, size: 0.6, trail: 3, path: [{ t: 0, x: 0.5, y: 0.1 }] },
+      ],
+    },
   },
   {
     name: "Fantasia",

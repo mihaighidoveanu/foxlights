@@ -13,6 +13,7 @@
     --beat: #f7b389; --heard: #8ec5ff; --good: #7cf5c4; --bad: #ff8f9c; --warn: #ffd27a;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html, body { margin: 0; min-height: 100%; }
   body {
     color: var(--text); font: 15px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -389,8 +390,9 @@
         </form>
       </section>
       <aside class="card phone-card">
-        <h2>On a phone</h2>
-        <div class="phone"><div id="dScreen"></div><div class="notch"></div><div class="cap" id="dCap"></div></div>
+        <h2 id="dPrevTitle">On a phone</h2>
+        <div class="phone" id="dPhone"><div id="dScreen"></div><div class="notch"></div><div class="cap" id="dCap"></div></div>
+        <canvas id="dCrowd" width="520" height="440" style="width:100%;max-width:260px;border-radius:12px;background:#0d0b16" hidden aria-label="The pattern on your venue: each dot is an area, stage at the top"></canvas>
         <p class="says" id="dSays"></p>
       </aside>
     </section>
@@ -455,6 +457,7 @@
 
 <script type="module">
 import QRCode from "qrcode";
+import { lightAt, lengthOf } from "../backend/src/patterns.mjs";
 
 const $ = id => document.getElementById(id);
 const fmtClock = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -816,7 +819,7 @@ function renderPieceList() {
   const sorted = [...pieces.filter(p => p.status === "pending"), ...pieces.filter(p => p.status !== "pending")];
   $("pieceList").innerHTML = sorted.map(p => `<button type="button" class="piece${p.id === draft.id ? " sel" : ""}${p.status === "pending" ? " wait" : p.on ? "" : " off"}" data-id="${esc(p.id)}">
     <span class="ico">${esc(p.icon || "")}</span>
-    <span><span class="nm">${esc(p.label)}</span>${p.brand ? ` <span class="by">by ${esc(p.brand)}</span>` : ""}<br><span class="sub2">${RHYTHM[p.beats]}, ${energyWord(p.energy)} music</span></span>
+    <span><span class="nm">${esc(p.label)}</span>${p.brand ? ` <span class="by">by ${esc(p.brand)}</span>` : ""}<br><span class="sub2">${p.moves ? "moves across the crowd" : RHYTHM[p.beats]}, ${energyWord(p.energy)} music</span></span>
     <span><span class="chips">${p.colors.map(c => `<i style="background:${c}"></i>`).join("")}</span>${p.status === "pending" ? '<span class="tag-wait">needs approval</span>' : p.on ? '<span class="tag-on">in votes</span>' : '<span class="sub2">off</span>'}</span>
   </button>`).join("");
   document.querySelectorAll(".piece").forEach(b => b.onclick = () => pick(b.dataset.id));
@@ -836,6 +839,11 @@ function fillForm() {
   $("dApprove").classList.toggle("on", waiting);
   $("dApproveTxt").textContent = waiting ? `${draft.brand} sent this pattern. The crowd won't see it until you approve it.` : "";
   $("dOn").disabled = waiting;
+  // a moving crowd pattern is drawn on the brand's page; here the organizer sees it on their own venue
+  const moving = !!(draft.moves && draft.moves.length);
+  $("dColours").closest("label").hidden = moving; $("dBeats").closest("label").hidden = moving;
+  $("dPhone").hidden = moving; $("dCrowd").hidden = !moving;
+  $("dPrevTitle").textContent = moving ? "On your venue" : "On a phone";
   renderColours(); describe();
 }
 function renderColours() {
@@ -856,6 +864,12 @@ function describe() {
   $("dBrightTxt").textContent = `${Math.round(draft.brightness * 100)}%`;
   $("dEnergyTxt").textContent = energyWord(draft.energy);
   const n = draft.colors.length;
+  if (draft.moves && draft.moves.length) {
+    $("dSays").textContent = `A pattern of ${draft.moves.length} move${draft.moves.length === 1 ? "" : "s"} that travels across the crowd, shown on your venue's areas (stage at the top). Each area's phones light as it passes. `
+      + (draft.status === "pending" ? "It waits for your approval before the AI can offer it." : draft.on ? `The AI offers it when the music is ${energyWord(draft.energy)}${draft.feel ? ` and feels ${draft.feel}` : ""}.` : "It is switched off, so the AI won't offer it.")
+      + (draft.brand ? ` Fans see "by ${draft.brand}" under it on the vote.` : "");
+    return;
+  }
   $("dSays").textContent = `Every phone pulses ${n === 1 ? "in one colour" : `in ${n} colours taking turns`}, ${RHYTHM[draft.beats]}, at ${Math.round(draft.brightness * 100)}% brightness, `
     + `in time with the music. ${draft.status === "pending" ? `It waits for your approval before the AI can offer it.` : draft.on ? `The AI offers it when the music is ${energyWord(draft.energy)}${draft.feel ? ` and feels ${draft.feel}` : ""}.` : "It is switched off, so the AI won't offer it."}`
     + " In calm mode phones show it dimmer and at most once a second."
@@ -926,8 +940,27 @@ $("brandForm").onsubmit = async e => {
 };
 
 // the preview phone: the draft at the show's tempo (120 BPM until the music is heard)
+let venueAreas = [];
+const loadVenue = () => fetch("/api/venue").then(r => r.json()).then(b => { if (b && Array.isArray(b.areas)) venueAreas = b.areas; }).catch(() => {});
+loadVenue(); setInterval(loadVenue, 10000);
+function drawCrowdPattern(now) {
+  const c = $("dCrowd"), g = c.getContext("2d"), w = c.width, h = c.height, top = 40;
+  const t0 = now != null ? tempoNow(now) : null, bpm = t0 ? t0.bpm : 120, at = now ?? performance.now();
+  const t = (at / (60000 / bpm)) % lengthOf(draft.moves);
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = "#2a2540"; g.fillRect(w * 0.15, 10, w * 0.7, 22);
+  g.fillStyle = "#dcd4ef"; g.font = "700 16px system-ui"; g.textAlign = "center"; g.fillText("STAGE", w / 2, 27);
+  for (const a of venueAreas) {
+    const { color, k } = lightAt(draft.moves, t, a.map.x, a.map.y);
+    const x = 20 + a.map.x * (w - 40), y = top + 20 + a.map.y * (h - top - 40);
+    g.beginPath(); g.arc(x, y, 26, 0, Math.PI * 2);
+    g.fillStyle = color ? scaled(color, k * draft.brightness) : "#1b1828"; g.fill();
+    g.strokeStyle = "#ffffff30"; g.stroke();
+  }
+}
 function drawDesignPreview(now) {
   if (!$("tabDesign").classList.contains("on")) return;
+  if (draft.moves && draft.moves.length) return drawCrowdPattern(now);
   const t = now != null ? tempoNow(now) : null, bpm = t ? t.bpm : 120, b0 = t ? t.b0 : 0, at = now ?? performance.now();
   const period = 60000 / bpm * Math.max(draft.beats, Math.ceil(bpm / 120)), since = Math.max(0, at - b0);
   const n = Math.floor(since / period), phase = (since % period) / period;

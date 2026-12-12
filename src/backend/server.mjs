@@ -18,6 +18,8 @@ import { seedDemoBrands } from "./src/demo-brands.mjs";
  * Foxlight backend: one process, one room, state in memory.
  * Deliverable 1: phones sync to a predetermined beat set by configuration.
  */
+const PATTERN_BODY = 96_000; // a showpiece with a recorded crowd pattern (up to 8 moves of 240 points)
+
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
@@ -48,7 +50,8 @@ export async function startServer({
     nextPhraseAtOrAfter: (t) => room.nextPhraseAtOrAfter(t),
     phraseMs: (at) => room.phraseMs(at),
     areaOf: (deviceId) => room.areaOf(deviceId),
-    onPlay: (cue) => room.playShowpiece(cue),
+    // a moving crowd pattern lights area by area; a simple showpiece pulses every phone alike
+    onPlay: (cue) => { const piece = showpieces.get(cue.fx); return piece?.moves ? room.playPattern(cue, piece) : room.playShowpiece(cue); },
     onLean: (lean) => room.showLean(lean),
   });
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16_384 });
@@ -58,12 +61,12 @@ export async function startServer({
     res.end(JSON.stringify(data));
   };
 
-  async function readBody(req) {
+  async function readBody(req, limit = 2_048) {
     let size = 0;
     const chunks = [];
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > 2_048) throw new HttpError(413, "Request body is too large.");
+      if (size > limit) throw new HttpError(413, "Request body is too large.");
       chunks.push(chunk);
     }
     try {
@@ -131,9 +134,9 @@ export async function startServer({
     if (pathname === "/api/brand" || pathname.startsWith("/api/brand/")) {
       const me = requireBrand(req);
       if (method === "GET" && pathname === "/api/brand") return [200, { brand: { id: me.id, name: me.name }, showpieces: showpieces.ofBrand(me.id) }];
-      if (method === "POST" && pathname === "/api/brand/showpieces") return [201, showpieces.submit(await readBody(req), me)];
+      if (method === "POST" && pathname === "/api/brand/showpieces") return [201, showpieces.submit(await readBody(req, PATTERN_BODY), me)];
       const own = pathname.match(/^\/api\/brand\/showpieces\/([^/]+)$/);
-      if (own && method === "PUT") return [200, showpieces.submit(await readBody(req), me, decodeURIComponent(own[1]))];
+      if (own && method === "PUT") return [200, showpieces.submit(await readBody(req, PATTERN_BODY), me, decodeURIComponent(own[1]))];
       if (own && method === "DELETE") { showpieces.withdraw(decodeURIComponent(own[1]), me.id); return [200, { ok: true }]; }
       return [404, { error: "Not found." }];
     }
@@ -147,9 +150,9 @@ export async function startServer({
         const { pair, fromAi, heard } = votes.preview();
         return [200, { showpieces: showpieces.list(), next: { ids: pair.map((x) => x.id), fromAi, heard } }];
       }
-      if (method === "POST" && pathname === "/api/organizer/showpieces") return [201, showpieces.save(await readBody(req))];
+      if (method === "POST" && pathname === "/api/organizer/showpieces") return [201, showpieces.save(await readBody(req, PATTERN_BODY))];
       const piece = pathname.match(/^\/api\/organizer\/showpieces\/([^/]+)$/);
-      if (piece && method === "PUT") return [200, showpieces.save(await readBody(req), decodeURIComponent(piece[1]))];
+      if (piece && method === "PUT") return [200, showpieces.save(await readBody(req, PATTERN_BODY), decodeURIComponent(piece[1]))];
       if (piece && method === "DELETE") { showpieces.remove(decodeURIComponent(piece[1])); return [200, { ok: true }]; }
       const approve = pathname.match(/^\/api\/organizer\/showpieces\/([^/]+)\/approve$/);
       if (approve && method === "POST") return [200, showpieces.approve(decodeURIComponent(approve[1]))];
