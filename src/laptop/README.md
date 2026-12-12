@@ -51,7 +51,7 @@ Steady songs, which is what bands and DJs play at a concert, track well. Music w
 .venv/bin/python tools/live.py          # opens http://localhost:8765, songs from <repo>/visualiser/
 ```
 
-Pick a song and press play. The browser plays it; once a second this computer runs the same beat AI and mood code as the live laptop on the music heard so far, and the page uses each answer only from the moment it arrives, so the delays you see are real. It shows one fan's phone (click anyone in the crowd), and the whole crowd with sliders for how many people are there, how many take part, and how many are exactly in sync (the rest run a little early or late). The pattern buttons play the music's everyday pattern, the vote winner, or a chosen showpiece across the crowd. `--songs DIR` uses another folder; `--no-feeling` skips the CLAP mood AI.
+Pick a song and press play. The browser plays it; once a second this computer runs the same beat AI and mood code as the live laptop on the music heard so far, and the page uses each answer only from the moment it arrives, so the delays you see are real. It shows one fan's phone (click anyone in the crowd), and the whole crowd with sliders for how many people are there, how many take part, and how many are exactly in sync (the rest run a little early or late). "Start a vote" opens a 10-second poll between the two showpieces the AI picks, with votes coming in and changing live; when it closes (or on "Apply crowd choice") the crowd plays the winner for 30 s, then the music takes over again. The crowd sliders are under "Crowd settings". `--songs DIR` uses another folder; `--no-feeling` skips the CLAP mood AI.
 
 ## See what it predicts while a song plays (saved pages)
 

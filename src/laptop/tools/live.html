@@ -46,10 +46,32 @@
   .ctl label b { color: var(--text); font-variant-numeric: tabular-nums; }
   .ctl input[type=range] { width: 100%; accent-color: var(--beat); }
   .ctl small { color: var(--dim); font-size: 11px; }
-  .patterns { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
-  .patterns span { color: var(--dim); font-size: 13px; margin-right: 4px; }
-  .patterns button { cursor: pointer; font-size: 13px; }
-  .patterns button.on { background: var(--beat); color: #221f2d; border-color: var(--beat); }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+  .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--dim); cursor: pointer; padding: 6px 12px; }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--beat); }
+  .tab { display: none; } .tab.on { display: block; }
+  .vote-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .btn { cursor: pointer; font-size: 14px; } .btn.main { background: var(--beat); color: #221f2d; border-color: var(--beat); font-weight: 600; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .vote-status { color: var(--dim); font-size: 13px; }
+  .poll { display: none; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; background: #1b1925; }
+  .poll.on { display: block; }
+  .poll-head { display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); margin-bottom: 8px; }
+  .poll-head b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .opt { margin: 8px 0; }
+  .opt .lbl { display: flex; justify-content: space-between; font-size: 15px; margin-bottom: 4px; }
+  .opt .lbl span:last-child { font-variant-numeric: tabular-nums; color: var(--dim); }
+  .opt .bar { height: 16px; background: #2e2a40; border-radius: 8px; overflow: hidden; }
+  .opt .bar div { height: 100%; width: 0; border-radius: 8px; transition: width .25s linear; }
+  .opt.lead .lbl span:first-child { font-weight: 650; }
+  .timer { height: 4px; background: #2e2a40; border-radius: 3px; overflow: hidden; margin-top: 10px; } .timer div { height: 100%; background: var(--beat); width: 0; }
+  .phone .pollui { position: absolute; left: 12px; right: 12px; top: 50px; display: none; background: #000a; border-radius: 14px; padding: 10px; color: #fff; font-size: 12px; }
+  .phone .pollui.on { display: block; }
+  .phone .pollui .q { font-weight: 600; margin-bottom: 6px; text-align: center; }
+  .phone .pollui .po { border: 1px solid #fff5; border-radius: 10px; padding: 6px 8px; margin: 5px 0; position: relative; overflow: hidden; }
+  .phone .pollui .po.mine { border-color: #fff; }
+  .phone .pollui .po i { position: absolute; left: 0; top: 0; bottom: 0; background: #ffffff30; transition: width .25s linear; }
+  .phone .pollui .po span { position: relative; }
   #crowd { width: 100%; height: 430px; display: block; border-radius: 12px; background: #0b0a10; cursor: crosshair; }
   .crowd-stats { display: flex; gap: 22px; flex-wrap: wrap; font-size: 12px; color: var(--dim); margin-top: 8px; }
   .crowd-stats b { color: var(--text); }
@@ -112,7 +134,7 @@
     <section>
       <h2>One fan's phone</h2>
       <p class="what">Click anyone in the crowd to see their screen.</p>
-      <div class="phone"><div id="screen"></div><div class="notch"></div><div class="cap" id="phoneCap">pick a song</div></div>
+      <div class="phone"><div id="screen"></div><div class="notch"></div><div class="pollui" id="phonePoll"></div><div class="cap" id="phoneCap">pick a song</div></div>
       <div class="phone-note" id="phoneNote"></div>
     </section>
     <section>
@@ -129,13 +151,27 @@
   <div class="col">
     <section>
       <h2>The crowd</h2>
-      <p class="what">The predicted pattern played across the venue. Phones that aren't taking part stay dark; phones out of sync run a little early or late, the way a weak connection or a slow clock would make them.</p>
+      <p class="what">The lights across the venue: the music's own pattern, or the showpiece the crowd voted for. Phones that aren't taking part stay dark; phones out of sync run a little early or late, the way a weak connection or a slow clock would make them.</p>
+      <div class="tabs"><button class="on" data-tab="tabVote">Vote</button><button data-tab="tabCrowd">Crowd settings</button></div>
+      <div class="tab on" id="tabVote">
+        <div class="vote-row">
+          <button class="btn main" id="startVote" disabled>Start a vote</button>
+          <button class="btn" id="applyVote" disabled>Apply crowd choice</button>
+          <span class="vote-status" id="voteStatus">The music decides the lights. Start a vote to let the crowd pick a showpiece.</span>
+        </div>
+        <div class="poll" id="poll">
+          <div class="poll-head"><span>Which showpiece next?</span><span><b id="pollVotes">0</b> votes &middot; <b id="pollLeft">10</b> s left</span></div>
+          <div id="pollOpts"></div>
+          <div class="timer"><div id="pollTimer"></div></div>
+        </div>
+      </div>
+      <div class="tab" id="tabCrowd">
       <div class="controls">
         <div class="ctl"><label>People in the venue <b id="vUsers"></b></label><input type="range" id="users" min="0" max="100" value="55"><small>everyone standing in front of the stage</small></div>
         <div class="ctl"><label>Taking part <b id="vInvolved"></b></label><input type="range" id="involved" min="0" max="100" value="70"><small>people who opened Foxlight and hold up their phone</small></div>
         <div class="ctl"><label>In sync <b id="vSync"></b></label><input type="range" id="sync" min="0" max="100" value="85"><small>of those, phones that light up exactly together</small></div>
       </div>
-      <div class="patterns" id="patterns"><span>Pattern:</span></div>
+      </div>
       <canvas id="crowd"></canvas>
       <div class="crowd-stats" id="crowdStats"></div>
     </section>
@@ -191,10 +227,9 @@ let history = [];          // readings in arrival order: {arrive (song s), ...re
 let reference = null;      // {beats, bars} from the whole-song check
 let events = [];
 let score = { ok: 0, n: 0, upTo: 0 };
-let pattern = "music";
 let selected = 0;
 
-function resetSong() { reference = null; events = []; afterJump(); }
+function resetSong() { reference = null; events = []; vote = null; showing = null; $("poll").classList.remove("on"); afterJump(); }
 function afterJump() {   // the AI starts listening from scratch after a jump; keep the whole-song check
   history = []; score = { ok: 0, n: 0, upTo: audio.currentTime || 0 };
   renderLog(); setMood(null);
@@ -325,9 +360,76 @@ function buildCrowd() {
 ["users", "involved", "sync"].forEach(id => $(id).addEventListener("input", buildCrowd));
 buildCrowd();
 
-const PATTERNS = [["music", "Music decides"], ["winner", "Vote winner"], ["Fireworks", SHOW.Fireworks + " Fireworks"], ["Ocean", SHOW.Ocean + " Ocean"], ["Lighters", SHOW.Lighters + " Lighters"]];
-$("patterns").insertAdjacentHTML("beforeend", PATTERNS.map(([k, n]) => `<button data-p="${k}" class="${k === pattern ? "on" : ""}">${n}</button>`).join(""));
-$("patterns").onclick = e => { const p = e.target.dataset && e.target.dataset.p; if (!p) return; pattern = p; document.querySelectorAll("#patterns button").forEach(b => b.classList.toggle("on", b.dataset.p === p)); };
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x.id === b.dataset.tab));
+});
+
+// ---------------------------------------------------------------- the vote
+const VOTE_S = 10, SHOWPIECE_S = 30;      // the poll stays open 10 s; the crowd's choice then plays for 30 s
+let vote = null;        // {options, counts, target, start, done}
+let showing = null;     // {name, until (wall s)}
+const wall = () => performance.now() / 1000;
+function startVote() {
+  const r = latest(); if (!r) return;
+  const opts = r.mood.showpieces.slice(0, 2);
+  // the crowd leans a little toward the AI's first pick, but not always
+  vote = { options: opts, counts: [0, 0], target: 0.5 + (Math.random() - 0.35) * 0.3, start: wall(), done: false, lastTick: wall(), mine: Math.random() < 0.5 ? 0 : 1 };
+  showing = null;
+  $("poll").classList.add("on"); $("applyVote").disabled = false; $("startVote").disabled = true;
+  $("pollOpts").innerHTML = opts.map((o, i) => `<div class="opt" id="opt${i}"><div class="lbl"><span>${SHOW[o]} ${o}</span><span id="optPct${i}">0%</span></div><div class="bar"><div id="optBar${i}" style="background:${r.mood.palette[i ? 0 : 2]}"></div></div></div>`).join("");
+  logEv("show", `vote opened: ${opts.join(" vs ")}`);
+}
+function stepVote() {
+  if (!vote || vote.done) return;
+  const now = wall(), dt = Math.min(0.5, now - vote.lastTick); if (dt < 0.1) return;
+  vote.lastTick = now;
+  const voters = crowd.filter(u => u.involved).length, cast = vote.counts[0] + vote.counts[1];
+  // the mood of the room drifts: people change their minds, friends talk each other round
+  vote.target = Math.max(0.15, Math.min(0.85, vote.target + (Math.random() - 0.5) * 0.12 * dt * 4));
+  // new votes arrive fast at first, then trickle in (about 85% of phones vote in 10 s)
+  const fresh = Math.round(Math.max(0, voters * 0.85 - cast) * Math.min(1, 0.35 * dt) * (0.6 + Math.random() * 0.8));
+  for (let i = 0; i < fresh; i++) vote.counts[Math.random() < vote.target ? 0 : 1]++;
+  // some who already voted switch sides (votes can change until the end)
+  const sw = Math.round(cast * 0.03 * dt * (0.5 + Math.random()));
+  const share = cast ? vote.counts[0] / cast : 0.5;
+  const from = share > vote.target ? 0 : 1;
+  const moved = Math.min(sw, vote.counts[from]); vote.counts[from] -= moved; vote.counts[1 - from] += moved;
+  if (Math.random() < 0.08 * dt * 4) vote.mine = 1 - vote.mine;   // the fan you're watching changes their mind too
+  if (now - vote.start >= VOTE_S) applyVote();
+}
+function applyVote() {
+  if (!vote || vote.done) return;
+  vote.done = true;
+  const win = vote.counts[0] >= vote.counts[1] ? 0 : 1, total = vote.counts[0] + vote.counts[1] || 1;
+  showing = { name: vote.options[win], until: wall() + SHOWPIECE_S };
+  logEv("show", `crowd chose ${vote.options[win]} (${Math.round(vote.counts[win] / total * 100)}%)`);
+  $("applyVote").disabled = true;
+  setTimeout(() => { if (vote && vote.done) $("poll").classList.remove("on"); }, 2500);
+}
+function renderVote() {
+  const canStart = !!latest() && !(vote && !vote.done) && !showing;
+  $("startVote").disabled = !canStart;
+  if (showing && wall() >= showing.until) { logEv("show", `${showing.name} ends; the music takes over again`); showing = null; }
+  if (showing) $("voteStatus").textContent = `Crowd's choice playing: ${SHOW[showing.name]} ${showing.name}, ${Math.ceil(showing.until - wall())} s left, then the music takes over again.`;
+  else if (vote && !vote.done) $("voteStatus").textContent = "Voting is open. Votes can still change until it closes.";
+  else $("voteStatus").textContent = latest() ? "The music decides the lights. Start a vote to let the crowd pick a showpiece." : "Play a song first: the vote offers the two showpieces the AI picks for the music.";
+  const pp = $("phonePoll");
+  if (!vote || (vote.done && !$("poll").classList.contains("on"))) { pp.classList.remove("on"); return; }
+  const total = vote.counts[0] + vote.counts[1], left = Math.max(0, VOTE_S - (wall() - vote.start));
+  const pct = vote.counts.map(c => total ? c / total * 100 : 0), lead = vote.counts[0] >= vote.counts[1] ? 0 : 1;
+  $("pollVotes").textContent = total.toLocaleString(); $("pollLeft").textContent = vote.done ? "0" : Math.ceil(left);
+  $("pollTimer").style.width = `${(vote.done ? 1 : 1 - left / VOTE_S) * 100}%`;
+  vote.options.forEach((o, i) => { $("optBar" + i).style.width = `${pct[i]}%`; $("optPct" + i).textContent = `${Math.round(pct[i])}%  (${vote.counts[i].toLocaleString()})`; $("opt" + i).classList.toggle("lead", i === lead); });
+  const u = crowd[selected];
+  if (u && u.involved) {
+    pp.classList.add("on");
+    pp.innerHTML = `<div class="q">${vote.done ? "The crowd chose" : "Vote: what's next?"}</div>` + vote.options.map((o, i) =>
+      `<div class="po${!vote.done && i === vote.mine ? " mine" : ""}"><i style="width:${pct[i]}%"></i><span>${SHOW[o]} ${o} ${Math.round(pct[i])}%${!vote.done && i === vote.mine ? " \u2713" : ""}</span></div>`).join("");
+  } else pp.classList.remove("on");
+}
+$("startVote").onclick = startVote;
+$("applyVote").onclick = applyVote;
 
 // colours
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -489,7 +591,8 @@ function frame() {
   const t = audio.currentTime || 0;
   $("clock").textContent = `${fmt(t)} / ${fmt(audio.duration || 0)}`;
   const r = readingAt(t), g = gridAt(t), mood = r ? r.mood : null;
-  const which = pattern === "winner" ? (mood ? mood.showpieces[0] : "music") : pattern;
+  stepVote(); renderVote();
+  const which = showing ? showing.name : "music";
   updateScore(t);
   drawScrub(t); drawLane(t); drawCrowd(t, g, mood, which); status();
 
