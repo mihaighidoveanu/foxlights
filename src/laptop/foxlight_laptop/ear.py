@@ -254,8 +254,8 @@ class Ear:
     async def start(self, settings: dict) -> None:
         if self.running:
             return
-        if not settings.get("server") or not settings.get("key"):
-            raise ValueError("Type the show's address and stage key first.")
+        # without a show address it still listens, so the crew can check the sound and the AI first;
+        # the Show connection light then asks for the address and key
         if settings.get("source") == "song" and not settings.get("song"):
             raise ValueError("Pick a test song first.")
         self.error = ""
@@ -320,6 +320,9 @@ class Ear:
     async def _keep_linked(self, settings: dict) -> None:
         """Stay connected to the show; reconnect every 2 s if the link drops."""
         from .link import StageLink
+        if not settings.get("server") or not settings.get("key"):
+            self.state.update(show="unset")
+            return
         while True:
             link = self.link
             if link is None or link.ws is None or link.ws.close_code is not None:
@@ -433,6 +436,8 @@ class Ear:
         # show connection
         if st["show"] == "connected":
             show = {"color": "green", "text": "Connected to the show."}
+        elif st["show"] == "unset":
+            show = {"color": "red", "ask": True, "text": "No show yet. Type the show's address and stage key in Settings, then press Stop and Start."}
         elif st["keyRefused"]:
             show = {"color": "red", "ask": True, "text": "The show refused the stage key. Ask the organizer for the right key and type it in Settings."}
         else:

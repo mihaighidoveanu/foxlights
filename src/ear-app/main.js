@@ -15,6 +15,9 @@ let quitting = false;
 let restarts = 0;
 let logStream = null;
 
+// a separate profile lets a developer run a second copy next to the installed app
+if (process.env.FOXLIGHT_EAR_PROFILE) app.setPath("userData", process.env.FOXLIGHT_EAR_PROFILE);
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();             // one Ear per laptop: a second double-click just brings the window forward
 } else {
@@ -93,9 +96,14 @@ function isListening() {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 480, height: 640, minWidth: 380, minHeight: 480,
+    width: 480, height: 900, minWidth: 380, minHeight: 480,
     title: "FoxLights Ear", backgroundColor: "#17151f",
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
+  });
+  // right-click in a text box offers Paste, for people who don't use keyboard shortcuts
+  win.webContents.on("context-menu", (_e, p) => {
+    if (!p.isEditable) return;
+    Menu.buildFromTemplate([{ role: "cut" }, { role: "copy" }, { role: "paste" }, { type: "separator" }, { role: "selectAll" }]).popup({ window: win });
   });
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });
   win.webContents.on("will-navigate", (e, url) => {     // the window only ever shows the service's own page

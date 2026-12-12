@@ -70,22 +70,33 @@ let st = null, setup = null, busy = false, autoOpened = false;
 const source = () => document.querySelector("input[name=source]:checked").value;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+// Fills the settings form from what is saved. Only at start and after Save/Start: the regular refresh
+// below touches nothing but the input list, so what someone is typing or picking is never reset.
 async function loadSetup() {
   setup = await (await fetch("/api/setup")).json();
   const s = setup.settings;
-  if (document.activeElement !== $("server")) $("server").value = s.server || "";
+  $("server").value = s.server || "";
   $("keyHint").textContent = s.hasKey ? "A key is saved. Leave this empty to keep it." : "";
-  const names = setup.devices.map(d => d.name);
-  const want = s.deviceName;
-  $("device").innerHTML = `<option value="">The laptop's default input</option>` + setup.devices.map(d => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join("")
-    + (want && !names.includes(want) ? `<option value="${esc(want)}">${esc(want)} (unplugged)</option>` : "");
-  $("device").value = want || "";
+  fillDevices(s.deviceName || "");
   $("song").innerHTML = setup.songs.map(n => `<option>${esc(n)}</option>`).join("") || "<option value=''>no test songs found</option>";
   if (s.song) $("song").value = s.song;
   $("playSong").checked = s.playSong !== false;
   document.querySelector(`input[name=source][value=${s.source === "song" ? "song" : "input"}]`).checked = true;
   showSource();
   if (!s.server || !s.hasKey) $("setup").open = true;
+}
+function fillDevices(want) {
+  const names = setup.devices.map(d => d.name);
+  const list = `<option value="">The laptop's default input</option>` + setup.devices.map(d => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join("")
+    + (want && !names.includes(want) ? `<option value="${esc(want)}">${esc(want)} (unplugged)</option>` : "");
+  if ($("device").innerHTML !== list) $("device").innerHTML = list;
+  $("device").value = want;
+}
+async function refreshDevices() {
+  if (document.activeElement === $("device")) return;
+  const keep = $("device").value;
+  setup = await (await fetch("/api/setup")).json();
+  fillDevices(keep);
 }
 function showSource() { const song = source() === "song"; $("songBox").hidden = !song; $("inputBox").hidden = song; }
 document.querySelectorAll("input[name=source]").forEach(r => r.onchange = showSource);
@@ -111,8 +122,22 @@ $("save").onclick = async () => {
     $("saved").textContent = st && st.running ? "Saved. Press Stop, then Start, to use them." : "Saved.";
   } catch (e) { $("saved").textContent = e.message; }
 };
+// every change is kept right away, so nothing typed or picked is lost if the window closes
+let saveTimer = null;
+function autosave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    try {
+      await post("/api/settings", form());
+      if ($("key").value.trim()) $("keyHint").textContent = "Key saved.";
+      $("saved").textContent = st && st.running ? "Saved. Press Stop, then Start, to use them." : "Saved.";
+    } catch (e) { $("saved").textContent = e.message; }
+  }, 600);
+}
+["server", "key", "device", "song", "playSong"].forEach(id => { $(id).addEventListener("input", autosave); $(id).addEventListener("change", autosave); });
+document.querySelectorAll("input[name=source]").forEach(r => r.addEventListener("change", autosave));
 // refresh the input list now and then, so a newly plugged-in sound card shows up
-setInterval(() => { if (!$("setup").open || document.activeElement.tagName !== "SELECT") loadSetup().catch(() => {}); }, 10000);
+setInterval(() => refreshDevices().catch(() => {}), 10000);
 
 function light(k, h) {
   $(k + "D").className = "dot " + (h.color === "off" ? "" : h.color);
