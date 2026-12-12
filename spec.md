@@ -7,8 +7,8 @@ Decisions made on 2026-12-12. Background and measurements: [site-analysis.md](si
 - **Join in seconds:** fans scan one QR code at the venue and their phone becomes part of the light show. There's no app and no account.
 - **Find your spot:** the phone uses its location to work out which area of the crowd the fan is in. If it can't, the fan taps their spot on a map the organizer drew, or skips and still joins in.
 - **One light, many phones:** every phone shares the same clock, so phones near each other flash together. Further back, the light follows the sound like a wave from the stage.
-- **The music runs the show:** a laptop at the sound desk listens to the band or DJ, finds the beat and recognises the build-ups and drops. The show picks its effects on its own to match.
-- **The crowd decides:** on a schedule the organizer sets, fans vote on what comes next, with one vote per phone. Each area glows in the colour it's choosing, and the winning look takes over the room at the next breakdown in the music.
+- **The music runs the show:** a laptop at the sound desk listens to the band or DJ, finds the beat and recognises the build-ups and drops. The show picks its colours and effects on its own to match: warm and bright for an upbeat song, cool and soft for a slow one.
+- **The crowd unlocks showpieces:** on a schedule the organizer sets, fans vote between three showpieces that suit the song playing, such as Fireworks, Ocean, Spiral, Giant heart or Lighters. These are big effects the crowd only sees because they chose them. The winner takes over the room at the next breakdown, then the music takes back over. One vote per phone.
 - **Never left in the dark:** a fan who joins late or reloads drops straight back into the effect that's running, with their area and vote remembered. If a connection drops, the phone eases into a calm glow until it's back.
 - **Safe by design:** flashing is gentle enough for photosensitive viewers, and a calm mode shows soft fades only.
 
@@ -69,12 +69,26 @@ Phones never flash when a message arrives. They flash at a time on a shared cloc
 
 - The beat laptop leads the show from moment to moment. No operator presses are needed during a song.
 - Besides tempo and energy, the laptop detects the song's sections (intro, build-up, drop, breakdown) and sends them a bar or more ahead when it can predict them.
+- The laptop also sends the music's mood: energy (how intense) and brightness (how much high-frequency content), smoothed over a few bars.
 - The server's show director maps sections to patterns:
   - **Heartbeat:** steady groove.
   - **Sparkle:** build-up.
   - **Blackout, then white:** the drop.
   - **The wave:** a breakdown or a phrase change.
-  - **Crowd vote:** opens on a fixed timer the organizer sets before the show (how often it opens and how long it stays open). While it is open, each area glows in the colour it is choosing. When it closes, the winning pattern starts at the next breakdown the laptop detects. If no breakdown arrives within a limit the organizer sets, it starts on the next bar line instead.
+- **Colours come from the music:** the show director picks the palette from the mood. High energy and bright gets warm, saturated colours (reds, oranges, magentas). Low energy gets cool, soft colours (blues, teals, violets). Palette changes happen on a phrase boundary, never mid-bar.
+
+### Crowd vote: showpieces
+
+- **What the vote is for:** fans vote for a showpiece, a big effect that only appears when the crowd chooses it. It is not part of the everyday show.
+- **The showpieces:**
+  - **Fireworks:** bursts of colour pop up at random spots in the crowd and ripple outward, like fireworks seen from above.
+  - **Ocean:** big rolling waves sweep from the stage to the back and crash back, with a white crest on each wave.
+  - **Spiral:** a swirl of colour spins out from the middle of the crowd, like a galaxy.
+  - **Giant heart:** the whole crowd forms one huge shape, seen from the stage or a drone. It needs precise areas, so it is best for smaller venues or ones with many small areas; the show director offers it only when the organizer's layout allows it.
+  - **Lighters:** the room goes dark, then fills with warm flickering lights one by one. Quiet and emotional, made for slow songs.
+- **Which ones are offered:** each vote offers three showpieces that suit the current music. For example, Lighters and Ocean for a slow song, and Fireworks and Spiral for high energy. The show director picks them from the mood when the vote opens.
+- **Timing:** a vote opens on a fixed timer the organizer sets before the show (how often it opens and how long it stays open). While it is open, each area glows softly in the colour of the showpiece it is leaning toward.
+- **When it plays:** after the vote closes, the winning showpiece plays from the next breakdown the laptop detects, for one stretch of the song (about one phrase). Then the music takes back over. If no breakdown arrives within a wait the organizer sets, it starts on the next bar line instead.
 - The operator keeps only safety and override controls: blackout, calm mode and tap tempo. What the operator screen shows is still open.
 
 ## 7. Reloads and voting
