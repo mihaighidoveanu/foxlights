@@ -12,16 +12,14 @@ const call = (method, path, body, headers = {}) => fetch(`${srv.httpUrl}${path}`
 });
 const org = { "X-Organizer-Key": "org" };
 
+const M = 111_320;
+const at = (e, n) => ({ lat: 44.4 + n / M, lng: 26.1 + e / (M * Math.cos((44.4 * Math.PI) / 180)) });
+// 60 x 60 m, stage to the east: 2 x 2 squares of 30 m
 const field = {
   name: "Back garden",
   locate: true,
-  place: { lat: 44.4, lng: 26.1, widthM: 60, depthM: 60, bearingDeg: 90 },
-  rows: 2,
-  cols: 2,
-  areas: [
-    { id: "near", name: "Near the stage", landmark: "By the speakers", cells: [[0, 0], [0, 1]] },
-    { id: "far", name: "By the gate", cells: [[1, 0], [1, 1]] },
-  ],
+  outline: [at(-30, 30), at(30, 30), at(30, -30), at(-30, -30)],
+  stage: at(60, 0),
 };
 
 test("the venue library needs the organizer key", async () => {
@@ -57,14 +55,14 @@ test("the organizer lists venues, saves one, and puts it in use; phones are told
   assert.equal(put.status, 200);
   const body = await put.json();
   assert.equal(body.venue.id, saved.id);
-  assert.deepEqual(body.areas.map((a) => a.id), ["near", "far"]);
+  assert.deepEqual(body.areas.map((a) => a.id), ["FL", "FR", "BL", "BR"]);
   assert.equal((await told).id, saved.id);
 
   const pub = await (await call("GET", "/api/venue")).json();
   assert.equal(pub.venue.id, saved.id);
-  assert.deepEqual(pub.venue.cells, [["near", "near"], ["far", "far"]]);
-  const moved = await call("PUT", `/api/fans/${fan.deviceId}/area`, { areaId: "far" });
-  assert.equal((await moved.json()).area, "far");
+  assert.deepEqual(pub.venue.cells, [["FL", "FR"], ["BL", "BR"]]);
+  const moved = await call("PUT", `/api/fans/${fan.deviceId}/area`, { areaId: "BR" });
+  assert.equal((await moved.json()).area, "BR");
   ws.close();
 
   assert.equal((await call("DELETE", `/api/organizer/venues/${saved.id}`, undefined, org)).status, 400, "in use");

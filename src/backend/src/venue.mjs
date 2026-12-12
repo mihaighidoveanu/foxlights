@@ -1,13 +1,15 @@
 /**
  * The venue library: built-in demo venues plus the ones the organizer makes, one of them active.
  *
- * A venue is a grid laid over the real place: `place` pins its centre, size and the direction
- * the crowd faces (towards the stage), and `rows` x `cols` squares split it, row 0 by the stage
- * and column 0 on the crowd's left. The organizer paints squares into named areas. Phones turn
- * their location into a square, and the square into an area; only the area id leaves the phone.
- * Indoor venues have `locate: false`: phones pick their area on the map instead.
+ * The organizer draws the crowd area's outline on the map and marks the stage. The server lays a fine
+ * grid over it, turned to face the stage: one square per `cellM` metres (how far apart phone location can
+ * tell two people), row 0 by the stage, column 0 on the crowd's left. Brand patterns use that grid as is.
+ * Fans only ever see 3 x 3 zones (Front left ... Back right, ids FL ... BR); every square belongs to the
+ * zone its middle falls in, whatever the grid's size. Phones turn their location into a square and the
+ * square into a zone; only the zone id leaves the phone. Indoor venues have no outline: just the 3 x 3
+ * zones, and fans pick theirs.
  *
- * The active venue's areas are what the room uses ({id, name, landmark, outline, delayMs, map}).
+ * The active venue's zones are the room's areas ({id, name, landmark, outline, delayMs, map}).
  * The old way, PUT /api/organizer/venue with a list of drawn areas, still works: it makes a
  * "Drawn areas" venue with those areas and makes it active.
  */
@@ -60,107 +62,103 @@ export function cellCorner(place, grid, row, col) {
   };
 }
 
-export const BUILT_IN_VENUES = Object.freeze([
-  {
-    id: HACKSTAGE,
-    name: "Hackstage hall",
-    locate: false, // indoors: GPS can't tell rows apart, so fans pick on the map
-    place: null,
-    rows: 3,
-    cols: 3,
-    areas: [["F", "Front"], ["M", "Middle"], ["B", "Back"]].flatMap(([r, rowName], ri) =>
-      [["L", "left"], ["C", "centre"], ["R", "right"]].map(([c, colName], ci) => ({
-        id: `${r}${c}`, name: `${rowName} ${colName}`, landmark: "", cells: [[ri, ci]],
-      }))),
-  },
-  {
-    id: "arena-nationala",
-    name: "Arena Națională, Bucharest (pitch)",
-    locate: true,
-    place: { lat: 44.43735, lng: 26.15245, widthM: 68, depthM: 100, bearingDeg: 0 },
-    cellM: DEFAULT_CELL_M, // 3 rows x 2 columns
-    areas: [
-      { id: "front-left", name: "Front left", landmark: "At the barrier, under the left screen", cells: [[0, 0]] },
-      { id: "front-right", name: "Front right", landmark: "At the barrier, under the right screen", cells: [[0, 1]] },
-      { id: "mid-left", name: "Middle left", landmark: "Left of the sound desk", cells: [[1, 0]] },
-      { id: "mid-right", name: "Middle right", landmark: "Right of the sound desk", cells: [[1, 1]] },
-      { id: "back-left", name: "Back left", landmark: "By the left bars", cells: [[2, 0]] },
-      { id: "back-right", name: "Back right", landmark: "By the right bars and toilets", cells: [[2, 1]] },
-    ],
-  },
-  {
-    id: "piata-constitutiei",
-    name: "Piața Constituției, Bucharest",
-    locate: true,
-    place: { lat: 44.4302, lng: 26.0893, widthM: 180, depthM: 150, bearingDeg: 190 },
-    cellM: DEFAULT_CELL_M, // 5 rows x 6 columns
-    areas: [
-      { id: "front", name: "Front of stage", landmark: "At the barrier, facing the Palace", cells: [[0, 1], [0, 2], [0, 3], [0, 4]] },
-      { id: "left-wing", name: "Left wing", landmark: "Towards Izvor", cells: [[0, 0], [1, 0], [2, 0]] },
-      { id: "right-wing", name: "Right wing", landmark: "Towards Unirii", cells: [[0, 5], [1, 5], [2, 5]] },
-      { id: "centre", name: "Centre", landmark: "Around the sound desk", cells: [[1, 1], [1, 2], [1, 3], [1, 4], [2, 1], [2, 2], [2, 3], [2, 4]] },
-      { id: "back", name: "Back", landmark: "By the fountain and the food stands", cells: [3, 4].flatMap((r) => [0, 1, 2, 3, 4, 5].map((c) => [r, c])) },
-    ],
-  },
-].map((v) => ({ ...v, ...(v.cellM ? gridFor(v.place, v.cellM) : {}), builtIn: true })));
+const ZONE_ROWS = [["F", "Front"], ["M", "Middle"], ["B", "Back"]];
+const ZONE_COLS = [["L", "left"], ["C", "centre"], ["R", "right"]];
+const toRad = (d) => (d * Math.PI) / 180;
 
-function checkPlace(p) {
-  const ok = p && typeof p === "object"
-    && Number.isFinite(p.lat) && Math.abs(p.lat) <= 85 && Number.isFinite(p.lng) && Math.abs(p.lng) <= 180
-    && Number.isFinite(p.widthM) && p.widthM >= 5 && p.widthM <= 3_000
-    && Number.isFinite(p.depthM) && p.depthM >= 5 && p.depthM <= 3_000
-    && Number.isFinite(p.bearingDeg);
-  if (!ok) throw new VenueError("The venue's place needs a centre (lat, lng), a width and depth of 5-3000 m, and a direction.");
-  return { lat: p.lat, lng: p.lng, widthM: p.widthM, depthM: p.depthM, bearingDeg: ((p.bearingDeg % 360) + 360) % 360 };
+/** Local metres (east, north) around an origin, and back. */
+const metres = (o, p) => ({ e: (p.lng - o.lng) * M_PER_DEG * Math.cos(toRad(o.lat)), n: (p.lat - o.lat) * M_PER_DEG });
+const latLng = (o, e, n) => ({ lat: o.lat + n / M_PER_DEG, lng: o.lng + e / (M_PER_DEG * Math.cos(toRad(o.lat))) });
+
+function insidePolygon(p, poly) {
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
+    const a = poly[i], b = poly[j];
+    if ((a.lat > p.lat) !== (b.lat > p.lat) && p.lng < ((b.lng - a.lng) * (p.lat - a.lat)) / (b.lat - a.lat) + a.lng) hit = !hit;
+  }
+  return hit;
 }
 
-const COLOR = /^#[0-9a-f]{6}$/i;
+/**
+ * The grid frame for a drawn crowd outline: the crowd faces from the outline's middle towards the stage,
+ * and the grid is the smallest rectangle, turned that way, around the outline.
+ */
+export function placeFromOutline(outline, stage) {
+  const o = { lat: outline.reduce((s, p) => s + p.lat, 0) / outline.length, lng: outline.reduce((s, p) => s + p.lng, 0) / outline.length };
+  const st = metres(o, stage);
+  const bearing = ((Math.atan2(st.e, st.n) * 180) / Math.PI + 360) % 360;
+  const t = toRad(bearing);
+  const pts = outline.map((p) => { const m = metres(o, p); return { u: m.e * Math.sin(t) + m.n * Math.cos(t), v: m.e * Math.cos(t) - m.n * Math.sin(t) }; });
+  const uMin = Math.min(...pts.map((p) => p.u)), uMax = Math.max(...pts.map((p) => p.u));
+  const vMin = Math.min(...pts.map((p) => p.v)), vMax = Math.max(...pts.map((p) => p.v));
+  const uc = (uMin + uMax) / 2, vc = (vMin + vMax) / 2;
+  const centre = latLng(o, uc * Math.sin(t) + vc * Math.cos(t), uc * Math.cos(t) - vc * Math.sin(t));
+  return { lat: centre.lat, lng: centre.lng, widthM: Math.max(5, vMax - vMin), depthM: Math.max(5, uMax - uMin), bearingDeg: bearing };
+}
 
-/** A checked copy of a grid venue from the organizer, or a VenueError. */
-function checkVenue(v) {
+/** The fine grid's squares inside the outline (all of them without one), grouped into the 3 x 3 zones fans see. */
+function zonesFor(rows, cols, inside) {
+  const zones = new Map();
+  for (let r = 0; r < rows; r += 1) for (let c = 0; c < cols; c += 1) {
+    if (!inside(r, c)) continue;
+    const zr = Math.min(2, Math.floor(((r + 0.5) / rows) * 3)), zc = Math.min(2, Math.floor(((c + 0.5) / cols) * 3));
+    const id = `${ZONE_ROWS[zr][0]}${ZONE_COLS[zc][0]}`;
+    if (!zones.has(id)) zones.set(id, { id, name: `${ZONE_ROWS[zr][1]} ${ZONE_COLS[zc][1]}`, landmark: "", zone: [zr, zc], cells: [] });
+    zones.get(id).cells.push([r, c]);
+  }
+  return [...zones.values()].sort((a, b) => a.zone[0] - b.zone[0] || a.zone[1] - b.zone[1]).map(({ zone, ...a }) => a);
+}
+
+const checkPoint = (p, what) => {
+  if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lng) || Math.abs(p.lat) > 85 || Math.abs(p.lng) > 180) throw new VenueError(`${what} must be a {lat, lng} point.`);
+  return { lat: p.lat, lng: p.lng };
+};
+
+/**
+ * A venue from what the organizer gives: a name, the crowd area's outline drawn on the map, the stage's spot,
+ * and how far apart location tells people (cellM). The fine grid and the fans' 3 x 3 zones follow.
+ * Without an outline (indoors), the venue is just the 3 x 3 zones and fans pick theirs.
+ */
+function buildVenue(v) {
   if (!v || typeof v !== "object") throw new VenueError("The venue must be an object.");
   if (typeof v.name !== "string" || !v.name.trim() || v.name.length > 80) throw new VenueError("The venue needs a name (at most 80 characters).");
   const locate = Boolean(v.locate);
-  const place = v.place == null ? null : checkPlace(v.place);
-  if (locate && !place) throw new VenueError("Put the venue in its place on the map before phones can find their area by location.");
-  // with location, the squares are as small as location can tell people apart; without, the organizer picks rows and columns
-  let cellM = null;
-  if (locate) {
-    cellM = v.cellM ?? DEFAULT_CELL_M;
-    if (!Number.isFinite(cellM) || cellM < 5 || cellM > 200) throw new VenueError("cellM (how far apart location can tell people) must be 5-200 m.");
-    Object.assign(v = { ...v }, gridFor(place, cellM));
+  if (v.outline == null) {
+    if (locate) throw new VenueError("Draw the crowd area on the map before phones can find their spot by location.");
+    return { name: v.name.trim(), locate, outline: null, stage: null, cellM: null, place: null, rows: 3, cols: 3, areas: zonesFor(3, 3, () => true) };
   }
-  for (const k of ["rows", "cols"]) {
-    if (!Number.isInteger(v[k]) || v[k] < 1 || v[k] > MAX_GRID) throw new VenueError(`${k} must be 1-${MAX_GRID}.`);
+  if (!Array.isArray(v.outline) || v.outline.length < 3 || v.outline.length > 100) throw new VenueError("The crowd area's outline needs 3-100 points.");
+  const outline = v.outline.map((p) => checkPoint(p, "Each outline point"));
+  if (v.stage == null) throw new VenueError("Mark where the stage is, so the grid knows which way is the front.");
+  const stage = checkPoint(v.stage, "The stage");
+  const cellM = v.cellM ?? DEFAULT_CELL_M;
+  if (!Number.isFinite(cellM) || cellM < 5 || cellM > 200) throw new VenueError("cellM (how far apart location can tell people) must be 5-200 m.");
+  const place = placeFromOutline(outline, stage);
+  if (place.widthM > 3_000 || place.depthM > 3_000) throw new VenueError("The crowd area is too big (at most 3 km across).");
+  const { rows, cols } = gridFor(place, cellM);
+  const inside = (r, c) => insidePolygon(cellCorner(place, { rows, cols }, r + 0.5, c + 0.5), outline);
+  let areas = zonesFor(rows, cols, inside);
+  if (!areas.length) { // an outline smaller than one square: the square under its middle
+    const [r, c] = cellAt(place, { rows, cols }, place.lat, place.lng) ?? [0, 0];
+    areas = zonesFor(rows, cols, (rr, cc) => rr === r && cc === c);
   }
-  if (!Array.isArray(v.areas) || v.areas.length === 0 || v.areas.length > 100) throw new VenueError("Make at least one area (at most 100).");
-  const taken = new Map();
-  const areas = v.areas.map((a) => {
-    if (!a || typeof a !== "object") throw new VenueError("Each area must be an object.");
-    if (typeof a.id !== "string" || !/^[\w-]{1,40}$/.test(a.id)) throw new VenueError("Area id must be 1-40 letters, digits, - or _.");
-    if (typeof a.name !== "string" || !a.name.trim() || a.name.length > 80) throw new VenueError(`Area ${a.id} needs a name.`);
-    if (!Array.isArray(a.cells) || a.cells.length === 0) throw new VenueError(`Area "${a.name}" needs at least one square.`);
-    const cells = a.cells.map((cell) => {
-      const [r, c] = Array.isArray(cell) ? cell : [];
-      if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || c < 0 || r >= v.rows || c >= v.cols) {
-        throw new VenueError(`Area "${a.name}" has a square outside the grid.`);
-      }
-      const key = `${r},${c}`;
-      if (taken.has(key) && taken.get(key) !== a.id) throw new VenueError(`A square can't be in two areas ("${a.name}" and another).`);
-      taken.set(key, a.id);
-      return [r, c];
-    });
-    return {
-      id: a.id,
-      name: a.name.trim(),
-      landmark: typeof a.landmark === "string" ? a.landmark.slice(0, 120) : "",
-      ...(typeof a.color === "string" && COLOR.test(a.color) ? { color: a.color } : {}),
-      cells: [...new Map(cells.map((x) => [x.join(), x])).values()],
-    };
-  });
-  if (new Set(areas.map((a) => a.id)).size !== areas.length) throw new VenueError("Area ids must be unique.");
-  return { name: v.name.trim(), locate, place, cellM, rows: v.rows, cols: v.cols, areas };
+  return { name: v.name.trim(), locate, outline, stage, cellM, place: { ...place, bearingDeg: Math.round(place.bearingDeg * 10) / 10 }, rows, cols, areas };
 }
+
+/** A demo outline from a shape in metres around a centre: [right, towards the stage] pairs, stage straight ahead. */
+function demoShape(centre, bearingDeg, shape, stageAheadM) {
+  const t = toRad(bearingDeg);
+  const at = (v, u) => latLng(centre, u * Math.sin(t) + v * Math.cos(t), u * Math.cos(t) - v * Math.sin(t));
+  return { outline: shape.map(([v, u]) => at(v, u)), stage: at(0, stageAheadM) };
+}
+
+export const BUILT_IN_VENUES = Object.freeze([
+  { id: HACKSTAGE, name: "Hackstage hall", locate: false }, // indoors: GPS can't tell rows apart, so fans pick on the map
+  { id: "arena-nationala", name: "Arena Națională, Bucharest (pitch)", locate: true,
+    ...demoShape({ lat: 44.43735, lng: 26.15245 }, 0, [[-34, 50], [34, 50], [34, -50], [-34, -50]], 60) },
+  { id: "piata-constitutiei", name: "Piața Constituției, Bucharest", locate: true,
+    ...demoShape({ lat: 44.4302, lng: 26.0893 }, 190, [[-60, 75], [60, 75], [100, 10], [90, -75], [-90, -75], [-100, 10]], 90) },
+].map(({ id, ...v }) => ({ id, builtIn: true, ...buildVenue(v) })));
 
 /** An area from the old drawn-areas list (outline in lat/lng, map point, own delay). */
 function checkDrawnArea(a) {
@@ -237,13 +235,13 @@ export function createVenue() {
       const a = areas.find((x) => x.id === id);
       return a ? copy(a) : null;
     },
-    /** Area id from {areaId} or, at Hackstage hall, a 3 x 3 {zone}; null if neither. */
+    /** Area id from {areaId} or a 3 x 3 {zone}; null if neither. */
     resolve({ areaId, zone } = {}) {
       if (areaId !== undefined && areaId !== null) {
         if (!areas.some((a) => a.id === areaId)) throw new VenueError(`Unknown area: ${areaId}`);
         return areaId;
       }
-      if (activeId === HACKSTAGE && zone && typeof zone === "object") {
+      if (zone && typeof zone === "object") {
         const id = `${String(zone.r ?? "").slice(0, 1).toUpperCase()}${String(zone.c ?? "").slice(0, 1).toUpperCase()}`;
         if (areas.some((a) => a.id === id)) return id;
       }
@@ -254,7 +252,7 @@ export function createVenue() {
       if (!Array.isArray(list) || list.length === 0 || list.length > 100) throw new VenueError("Send at least one area (at most 100).");
       const checked = list.map(checkDrawnArea);
       if (new Set(checked.map((a) => a.id)).size !== checked.length) throw new VenueError("Area ids must be unique.");
-      library.set(DRAWN, { id: DRAWN, name: "Drawn areas", builtIn: false, locate: checked.some((a) => a.outline), place: null, rows: 1, cols: 1, areas: [], drawnAreas: checked });
+      library.set(DRAWN, { id: DRAWN, name: "Drawn areas", builtIn: false, locate: checked.some((a) => a.outline), outline: null, stage: null, cellM: null, place: null, rows: 1, cols: 1, areas: [], drawnAreas: checked });
       activeId = DRAWN;
       recompute();
       return this.areas();
@@ -268,11 +266,12 @@ export function createVenue() {
       const cells = Array.from({ length: v.rows }, () => Array(v.cols).fill(null));
       for (const a of v.areas) for (const [r, c] of a.cells) cells[r][c] = a.id;
       const size = v.place ? { cellWidthM: v.place.widthM / v.cols, cellDepthM: v.place.depthM / v.rows } : {};
-      return { id: v.id, name: v.name, locate: v.locate, place: v.place && { ...v.place }, cellM: v.cellM ?? null, rows: v.rows, cols: v.cols, ...size, cells };
+      return { id: v.id, name: v.name, locate: v.locate, outline: v.outline ? v.outline.map((p) => ({ ...p })) : null, stage: v.stage ? { ...v.stage } : null,
+        place: v.place && { ...v.place }, cellM: v.cellM ?? null, rows: v.rows, cols: v.cols, ...size, cells };
     },
     /** Save a venue; a built-in or new one becomes a new custom venue. Returns the saved venue. */
     saveVenue(input, id) {
-      const checked = checkVenue(input);
+      const checked = buildVenue(input);
       const existing = id ? library.get(id) : undefined;
       if (id && !existing) throw new VenueError(`Unknown venue: ${id}`);
       const keep = existing && !existing.builtIn && !existing.drawnAreas;
