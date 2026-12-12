@@ -1,0 +1,69 @@
+# Val: phone sync spec
+
+Decisions made on 2026-12-12. Background and measurements: [site-analysis.md](site-analysis.md). Full reasoning: the "Val phone sync plan" doc.
+
+## What fans experience
+
+1. A fan scans the venue's single QR code. The page opens with no app to install.
+2. The phone syncs to the show in about a second and shows "Ready".
+3. The page asks once for location. On yes it shows "You're in: Middle left" with a **Change** button. Otherwise the fan picks their area on a map, or skips.
+4. From then on the screen is part of the show. Phones near each other flash as one light, and further back the light follows the sound like a wave from the stage.
+5. A phone that joins late, reconnects or gets a cue late picks up the effect already running. Its screen is never dark while its neighbours glow.
+
+## 1. Timing: shared clock and beat grid
+
+Phones never flash when a message arrives. They flash at a time on a shared clock.
+
+- **Room time:** server room time is monotonic milliseconds since server start, never wall-clock time. Client room time is `performance.now() + offset`.
+- **Clock sync:** on join, the client sends 8 pings 100 ms apart. The server stamps `t1` on read and `t2` just before replying, in the socket handler with nothing in between.
+  - `rtt = (t3 − t0) − (t2 − t1)`
+  - `offset = ((t1 − t0) + (t2 − t3)) / 2`
+  - The client keeps the 3 lowest-RTT samples and uses the median offset. It re-pings every 20 s, accepts a sample only if its RTT ≤ 1.5 × the best seen, and moves the offset by at most 5 ms at a time.
+- **Beat grid:** the server keeps the tempo state `{bpm, beat0, changesAtBar}`. Beat n lands at `beat0 + n × 60000 / bpm`. Tempo changes are announced for a future bar.
+- **Cue scheduling:** every operator action, poll result or automatic trigger fires on the first bar line at least 1500 ms after room time now. Blackout is the one exception: it takes effect immediately.
+- **Targets:** at most 30 ms spread between phones in the same area. Across areas, either at most 80 ms or a deliberate wave.
+
+## 2. Late phones render the current phase
+
+- Every effect is a pure function `(msSinceCueStart, area, params, beat) → colour`.
+- A late cue is drawn from its current phase, never skipped or replayed from the start.
+- `welcome` carries the list of running cues and the tempo state, so a phone that joins or reconnects is in step on its first frame.
+- If a hard flash ends before the cue arrives, that phone stays dark for that flash rather than flashing out of step.
+
+## 3. Beat source: the laptop at the sound desk
+
+- There is one beat laptop per stage at front of house, owned and watched by our crew.
+- **Input:** a spare output from the mixer, plugged in once at soundcheck. If no output is free, the laptop uses its own microphone.
+- **Output:** the laptop connects to the server on its own authenticated socket and sends tempo, downbeat phase, and bass/mid/high energy about once per bar. It predicts upcoming beats, so its own processing delay doesn't matter.
+- **Override:** the operator can take over with tap tempo for songs with no clear beat, such as ballads or intros without drums.
+- **Hackstage:** the demo laptop that plays the music is the beat source.
+
+## 4. Fan location and areas
+
+- **Before the show:** the organizer draws named areas on the venue map. Each area has a landmark label (for example "Front left, by the screens") and a light delay that copies the sound engineer's delay settings.
+- **When a fan joins:**
+  1. **Primary, phone location:** browser Geolocation. The phone matches its position to the organizer's areas itself and sends only the area id, never its coordinates.
+  2. **Fallback, picking an area:** used if location is refused, indoors, or the accuracy circle doesn't fit inside one area (for example near an edge). The fan taps their area on the organizer's landmark map.
+  3. **Last resort, skip:** the phone joins without an area. It gets whole-crowd effects and is left out of area effects such as the wave.
+  4. A **Change** button is always visible.
+- **Area size:** areas should be at least 30–40 m across, because GPS in a dense crowd is often 5–20 m off.
+- **Hackstage:** the room is indoors, so most fans land on step 2, using the build spec's 3×3 grid as the map.
+
+## 5. Network
+
+- Fans use their own mobile data. The venue Wi-Fi is not required.
+- The Hackstage Wi-Fi under load stands in for a congested mobile network. At 09:15 it had a 50 ms median, a 371 ms p99 and a 777 ms worst-case round trip, which is still inside the 1500 ms lead.
+- Hosting is a single always-on HTTPS instance with state in memory and a 15 s heartbeat.
+
+## Not used
+
+- Bluetooth: there is no Web Bluetooth in iPhone Safari.
+- Phones flashing on beats heard by their own microphone: delays differ between phone models.
+- The phone's own system clock.
+- Separate QR codes per area.
+- Ultrasonic cues from the PA: a possible festival backup later, not in scope now.
+
+## Safety
+
+- Strobe is clamped to 2 Hz on the server and the client, and saturated red is never strobed.
+- Calm mode shows soft fades only.
