@@ -7,11 +7,15 @@ This is the contract between the fan and operator pages (frontend) and the serve
 | Need | REST call |
 |---|---|
 | Sync the clock | `GET /api/time?t0=…` |
-| Join or rejoin | `POST /api/fans` |
+| The organizer's areas | `GET /api/venue`: names, landmarks, outlines to match the phone's location, light delays |
+| Join or rejoin | `POST /api/fans` with an `areaId` (or the 3×3 `zone`, or nothing to skip) |
 | Change area | `PUT /api/fans/{deviceId}/area` |
 | What to show next | `GET /api/show` every second: beat grid, cues, and the beat flashes for the next 2.5 s |
 | Vote | `POST /api/poll/reinitialize`, `/status`, `/vote` |
-| Operator | `GET /api/stage/state`, `POST /api/stage/cues`, `/tempo`, `/blackout`, with an `X-Stage-Key` header |
+| Operator | `GET /api/stage/state`, `POST /api/stage/cues` (whole crowd or chosen areas), `/tempo`, `/tap`, `/calm`, `/blackout`, with an `X-Stage-Key` header |
+| Organizer | `PUT /api/organizer/venue` (area editor), `GET`/`PUT /api/organizer/settings` (vote timer), `POST /api/organizer/votes` (start a vote now), with an `X-Organizer-Key` header |
+
+**The beat laptop is not part of this API.** It hears the song through a cable from the mixer, and its analysis feeds the show inside the backend: tempo, mood, song sections, the AI's two showpiece picks, and the predicted breakdown. Phones only ever see the results, as tempo, cues and vote options. So the AI model can be chosen and swapped without touching the frontend. See [backend-plan.md](backend-plan.md).
 
 **REST and timing.** Phones flash on time even with REST, because everything is sent ahead: the beat grid and beat flashes cover the next 2.5 s, and operator cues start at least 1.5 s ahead. Polling has two costs:
 - A blackout reaches a phone up to one poll later, about 1 s, instead of at once.
@@ -58,16 +62,16 @@ A ping with a non-integer `id` or a non-numeric `t0` gets no pong.
 
 | Message | Fields | Notes |
 |---|---|---|
-| `hello` | `zone: { c: "L"｜"C"｜"R", r: "F"｜"M"｜"B" }`, `calm: boolean`, optional `deviceId: string` | Sent once, after the socket opens. Send back the `deviceId` from an earlier `welcome` so a reload keeps the same identity and area |
+| `hello` | `areaId` or `zone: { c: "L"｜"C"｜"R", r: "F"｜"M"｜"B" }`, `calm: boolean`, optional `deviceId: string` | Sent once, after the socket opens. Send back the `deviceId` from an earlier `welcome` so a reload keeps the same identity and area |
 | `telemetry` | anything | Accepted and ignored for now |
-| `area.set` **planned for the frontend** (the backend accepts it today) | `zone` as in `hello` | For the "Change" button: updates the phone's area without reconnecting |
+| `area.set` | `areaId` or `zone`, as in `hello` | For the "Change" button: updates the phone's area without reconnecting |
 
 ### server → phone
 
 | Message | Fields | When |
 |---|---|---|
-| `welcome` | `cid`, `pixel`, `x`, `y`, `roomTime`, `tempo`, `cues`, `poll: null`, `cfg: { pingMs, maxFlashHz, leadMs }`, `seq`; added fields: `deviceId`, `area` (e.g. `"MC"`, or `null`), `tempos` | Reply to `hello`, within 3.5 s |
-| `cue` | `id`, `at`, `fx`, `dur`, `p: { color?, hz? }`, `seq` | Ahead of time: show `p.color` from `at` until `at + dur` |
+| `welcome` | `cid`, `pixel`, `x`, `y`, `roomTime`, `tempo`, `cues`, `poll: null`, `cfg: { pingMs, maxFlashHz, leadMs }`, `seq`; added fields: `deviceId`, `area` (an area id, or `null`), `delayMs` (the area's light delay, to add to every cue time), `tempos` | Reply to `hello`, within 3.5 s |
+| `cue` | `id`, `at`, `fx`, `dur`, `p: { color?, hz?, speed?, intensity? }`, optional `areas`, `seq` | Ahead of time: show `p.color` from `at` until `at + dur`. A cue with the same `id` replaces the earlier one. Area cues reach only phones in those areas |
 | `tempo` | `bpm`, `b0`, `bpb`, `seq` | When the tempo changes. The new grid starts at `b0`, a future bar line; beats before `b0` keep the old grid |
 | `heartbeat` | `roomTime`, `seq` | Every 15 s, to keep the connection alive |
 | `error` | `error: string` | When a message is rejected |
@@ -79,6 +83,9 @@ A ping with a non-integer `id` or a non-numeric `t0` gets no pong.
 | `beat` | One beat flash, 150 ms long. The server sends one per beat, about 1.5 s ahead. First beat of the bar: `#7CF5C4`; other beats: `#2E8F6E`. Above 120 BPM only every other beat flashes, so a screen never flashes more than twice a second. Beat cues are not repeated in `welcome.cues` |
 | `solid` | Operator colour for `dur` ms, starting on the next bar line at least 1.5 s ahead. No beat flashes are sent while it shows |
 | `strobe` | Like `solid`, plus `p.hz`, which is never above 2 |
+| `glow` | Soft colour, usually for one area: while a vote is open, each area glows in the colour of the option it leans toward. The beat keeps flashing over it |
+| `calm` | Slow soft fade in `p.color`, starting at once. From the operator's calm mode, or when the beat laptop goes quiet. Ended by the same cue `id` with a `dur` that ends now |
+| `fireworks`, `ocean`, `lighters` | The winning showpiece, sent 10 s ahead, playing for one phrase (8 bars). `p.color`, `p.speed` and `p.intensity` are the AI's settings for this song. Until the frontend draws them, it shows `p.color` |
 | `blackout` | Black for `dur` ms, starting at once. It wins over any other cue |
 
 The current frontend paints the latest running cue, with blackout first. That is all the beat needs, so it already flashes on the beat with no changes.
@@ -93,6 +100,8 @@ The current frontend paints the latest running cue, with blackout first. That is
 | stage → server | `cue.fire` | `fx: "solid"｜"strobe"`, `dur` (500–60000 ms), `p: { color: "#RRGGBB", hz? }` | Broadcasts a `cue` on the next bar |
 | stage → server | `tempo.set` | `bpm` (clamped to 60–200) | Broadcasts a `tempo` for the next bar at least 1.5 s ahead |
 | stage → server | `blackout` | none | Broadcasts a `blackout` cue at once |
+| stage → server | `calm.set` | `on: boolean` | Calm mode on or off |
+| stage → server | `tap` | optional `at` (room time) | One tap; from the 4th tap the tempo follows the taps |
 | server → stage | `room.state` | `roomTime`, `tempo`, `tempos`, `cues`, `clients: [{ cid, pixel, x, y, area }]`, `seq` | On connect and on request |
 | server → stage | `clients` | `clients`, `seq` | When a phone joins, leaves or changes area |
 | server → stage | `cue`, `tempo`, `heartbeat`, `error` | as for fans | |
@@ -116,28 +125,25 @@ All three endpoints return a **poll view**:
 
 | Endpoint | Body | Result |
 |---|---|---|
-| `POST /api/poll/reinitialize` | `{ voterId? }` | The open poll, or a new 15 s poll if the last one has closed |
+| `POST /api/poll/reinitialize` | `{ voterId? }` | The open vote. **404 "No vote right now."** between votes |
 | `POST /api/poll/status` | `{ pollId, voterId }` | The poll view. 404 if `pollId` is no longer the current poll |
-| `POST /api/poll/vote` | `{ pollId, voterId, optionIndex }` | The poll view with the vote counted. Voting again replaces the earlier vote. **409 once the vote has locked** |
+| `POST /api/poll/vote` | `{ pollId, voterId, optionIndex, deviceId? }` | The poll view with the vote counted. Voting again replaces the earlier vote. **409 once the vote has locked**. With `deviceId`, the vote counts toward its area's glow |
 
 `voterId` is 8–128 characters; the frontend stores it in localStorage. Errors are `{ "error": "…" }` with status 400, 404, 409 or 413.
 
 **Changing a vote:** fans can change their vote until `locksAt`, 10 s before the winning showpiece plays at `playsAt`. After that, votes are final. `closesAt` equals `locksAt`, so the current frontend's "Vote again" works as it is.
 
-## Planned: showpiece votes (deliverable 4)
+## Showpiece votes
 
-These will use the same poll API and the same poll view, so the frontend needs no new calls:
+- **When:** on the organizer's timer (`voteEveryMs`), or when the organizer starts one. The beat laptop first listens for `listenMs` (10 s); fans see nothing different meanwhile.
+- **Options:** two showpieces out of Fireworks, Ocean and Lighters, picked by the AI to suit the song. Each option has `id`, `label`, `color`, `speed` and `intensity`; `strobeOrder` stays for the current frontend. Without AI picks, the mood decides: Lighters and Ocean for calm songs, Fireworks and Ocean for loud ones.
+- **Timing:** the winner plays at `playsAt`: the breakdown the laptop predicts, or the phrase line at the end of `maxBreakdownWaitMs`. Votes can change until `locksAt`, 10 s before. Then every phone gets the showpiece cue ahead of time.
+- **Between votes:** `reinitialize` answers 404 "No vote right now.". **This is the one change the current frontend notices:** it shows that text as an error until it treats 404 as "no vote now, ask again later".
 
-- `options` will be two showpieces, picked by the AI from Fireworks, Ocean and Lighters. Each keeps `label` and `color` and gains `id: "fireworks"｜"ocean"｜"lighters"`. `strobeOrder` stays present for compatibility.
-- `question` becomes the vote prompt, for example "What should the crowd light up next?".
-- The winner plays as cues with `fx: "fireworks"｜"ocean"｜"lighters"`, carrying `p.color` as a fallback. Until the frontend draws these effects, it shows the fallback colour.
-- While a vote is open, each area glows in the colour of the option it leans toward. This is sent as `solid` cues.
-- The vote opens on the organizer's timer, not when the page loads. Until then `reinitialize` keeps today's behaviour.
+## Lost connection
 
-## Planned: beat laptop and lost connection (deliverable 2)
-
-- No new phone messages: tempo still arrives as `tempo`, and patterns still arrive as cues.
-- **Lost connection:** if the socket closes or no message arrives for 20 s, the phone should ease into a calm glow, not go black. This is frontend behaviour; the backend can't send it, because the connection is gone.
+- **The beat laptop goes quiet** for 4 s: every phone gets a `calm` cue. It ends when the beat comes back.
+- **A phone loses its connection:** it should keep playing on its own clock with the last beat grid, then ease into a calm glow, not go black. This is frontend behaviour; the server can't reach a phone that has lost its connection.
 
 ## Running the backend for frontend work
 

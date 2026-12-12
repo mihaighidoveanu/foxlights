@@ -4,24 +4,38 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
 import { createRoomClock } from "./src/clock.mjs";
 import { createRoom, RoomError } from "./src/room.mjs";
-import { createPolls, PollError } from "./src/poll.mjs";
+import { createVotes } from "./src/votes.mjs";
+import { VenueError } from "./src/venue.mjs";
 
 /**
  * Foxlight backend: one process, one room, state in memory.
  * Deliverable 1: phones sync to a predetermined beat set by configuration.
  */
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
 export async function startServer({
   port = Number(process.env.PORT ?? 3000),
   host = "0.0.0.0",
   bpm = Number(process.env.BPM ?? 120),
   stageKey = process.env.STAGE_KEY ?? "local-demo-key",
+  organizerKey = process.env.ORGANIZER_KEY ?? "local-organizer-key",
   heartbeatMs = 15_000,
   lead = 1_500,
-  pollDurationMs = 15_000,
 } = {}) {
   const roomNow = createRoomClock();
   const room = createRoom({ roomNow, bpm, lead });
-  const polls = createPolls({ now: roomNow, durationMs: pollDurationMs });
+  const votes = createVotes({
+    now: roomNow,
+    settings: () => room.venue.settings(),
+    music: () => room.music(),
+    nextPhraseAtOrAfter: (t) => room.nextPhraseAtOrAfter(t),
+    phraseMs: (at) => room.phraseMs(at),
+    areaOf: (deviceId) => room.areaOf(deviceId),
+    onPlay: (cue) => room.playShowpiece(cue),
+    onLean: (lean) => room.showLean(lean),
+  });
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16_384 });
 
   const sendJson = (res, status, data) => {
@@ -34,7 +48,7 @@ export async function startServer({
     const chunks = [];
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > 2_048) throw new PollError(413, "Request body is too large.");
+      if (size > 2_048) throw new HttpError(413, "Request body is too large.");
       chunks.push(chunk);
     }
     try {
@@ -42,14 +56,18 @@ export async function startServer({
       if (body === null || typeof body !== "object" || Array.isArray(body)) throw new Error();
       return body;
     } catch {
-      throw new PollError(400, "Request body must be a JSON object.");
+      throw new HttpError(400, "Request body must be a JSON object.");
     }
   }
 
   const pollRoutes = { "/api/poll/reinitialize": "reinitialize", "/api/poll/status": "status", "/api/poll/vote": "vote" };
-  const fail = (status, message) => { throw new PollError(status, message); };
+  const fail = (status, message) => { throw new HttpError(status, message); };
   const requireStage = (req) => {
     if (req.headers["x-stage-key"] !== stageKey) fail(401, "A valid X-Stage-Key header is required.");
+  };
+
+  const requireOrganizer = (req) => {
+    if (req.headers["x-organizer-key"] !== organizerKey) fail(401, "A valid X-Organizer-Key header is required.");
   };
 
   /** REST routes. Each returns [status, body]; see docs/openapi.yaml. */
@@ -62,14 +80,15 @@ export async function startServer({
       if (!url.searchParams.has("t0") || !Number.isFinite(t0)) fail(400, "t0 must be a number.");
       return [200, { t0, t1: receivedAt, t2: roomNow() }];
     }
-    if (method === "POST" && pollRoutes[pathname]) return [200, polls[pollRoutes[pathname]](await readBody(req))];
+    if (method === "POST" && pollRoutes[pathname]) return [200, votes[pollRoutes[pathname]](await readBody(req))];
+    if (method === "GET" && pathname === "/api/venue") return [200, { areas: room.venue.areas() }];
     if (method === "POST" && pathname === "/api/fans") return [201, room.join(await readBody(req))];
     const area = pathname.match(/^\/api\/fans\/([^/]+)\/area$/);
     if (method === "PUT" && area) {
-      const body = await readBody(req);
-      const value = room.setArea(decodeURIComponent(area[1]), body.zone);
-      if (value === null) fail(404, "Unknown device id.");
-      return [200, { deviceId: decodeURIComponent(area[1]), area: value }];
+      const deviceId = decodeURIComponent(area[1]);
+      const moved = room.setArea(deviceId, await readBody(req));
+      if (moved === null) fail(404, "Unknown device id.");
+      return [200, { deviceId, ...moved }];
     }
     if (method === "GET" && pathname === "/api/show") return [200, room.showState(url.searchParams.get("deviceId"))];
     if (pathname.startsWith("/api/stage/")) {
@@ -81,6 +100,24 @@ export async function startServer({
       if (method === "POST" && pathname === "/api/stage/cues") return [201, room.fireCue(await readBody(req))];
       if (method === "POST" && pathname === "/api/stage/tempo") return [200, room.setTempo((await readBody(req)).bpm)];
       if (method === "POST" && pathname === "/api/stage/blackout") return [201, room.blackout()];
+      if (method === "POST" && pathname === "/api/stage/calm") {
+        const cue = room.setCalm(Boolean((await readBody(req)).on));
+        return [200, { calm: room.showState().calm, cue }];
+      }
+      if (method === "POST" && pathname === "/api/stage/tap") {
+        const { at } = await readBody(req);
+        return [200, room.tap(at ?? receivedAt)];
+      }
+    }
+    if (pathname.startsWith("/api/organizer/")) {
+      requireOrganizer(req);
+      if (method === "PUT" && pathname === "/api/organizer/venue") return [200, { areas: room.setAreas((await readBody(req)).areas) }];
+      if (method === "GET" && pathname === "/api/organizer/settings") return [200, room.venue.settings()];
+      if (method === "PUT" && pathname === "/api/organizer/settings") return [200, room.venue.setSettings(await readBody(req))];
+      if (method === "POST" && pathname === "/api/organizer/votes") {
+        votes.startNow();
+        return [202, { phase: votes.phase() }];
+      }
     }
     return [404, { error: "Not found." }];
   }
@@ -97,8 +134,8 @@ export async function startServer({
       return;
     }
     route(req, url, receivedAt).then(([status, body]) => sendJson(res, status, body), (error) => {
-      if (error instanceof PollError) sendJson(res, error.status, { error: error.message });
-      else if (error instanceof RoomError) sendJson(res, 400, { error: error.message });
+      if (Number.isInteger(error?.status)) sendJson(res, error.status, { error: error.message });
+      else if (error instanceof RoomError || error instanceof VenueError) sendJson(res, 400, { error: error.message });
       else { console.error(error); sendJson(res, 500, { error: "Internal error." }); }
     });
   });
@@ -155,7 +192,11 @@ export async function startServer({
   const timer = setInterval(() => room.heartbeat(), heartbeatMs);
   timer.unref();
   room.scheduleBeats();
-  const beatTimer = setInterval(() => room.scheduleBeats(), 100);
+  const beatTimer = setInterval(() => {
+    room.scheduleBeats();
+    votes.tick();
+    room.checkSource();
+  }, 100);
   beatTimer.unref();
 
   await new Promise((resolve) => http.listen(port, host, resolve));

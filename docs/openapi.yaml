@@ -1,13 +1,16 @@
 openapi: 3.1.0
 info:
   title: Foxlight API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     REST interface between the Foxlight frontend (fan and operator pages) and the backend.
     All times are milliseconds on the server's room clock (0 when the server starts).
     Phones convert with roomNow = performance.now() + offset, where offset comes from /api/time.
     The backend only adds fields and endpoints; it never removes or retypes what is listed here.
-    The same JSON shapes are also pushed over the optional WebSocket at /ws (see docs/interface.md).
+    The same JSON shapes are also pushed over the WebSocket at /ws (REST plus push; see docs/interface.md).
+    The beat laptop is not part of this API: it hears the song through a cable from the mixer and
+    feeds its analysis (tempo, mood, song sections, the AI's showpiece picks) to the show internally.
+    Its results reach phones only as tempo, cues and vote options described here.
 servers:
   - url: http://localhost:3000
     description: Local backend (npm run backend)
@@ -18,6 +21,7 @@ tags:
   - name: Show
   - name: Votes
   - name: Operator
+  - name: Organizer
 
 paths:
   /api/health:
@@ -57,7 +61,10 @@ paths:
     post:
       tags: [Fans]
       summary: Join the show (or rejoin after a reload)
-      description: Send back the deviceId from an earlier join to keep the same identity, area and vote. Store it in localStorage.
+      description: |
+        Send back the deviceId from an earlier join to keep the same identity, area and vote. Store it in localStorage.
+        Give the area as areaId (preferred) or, on the default 3 x 3 grid venue, as zone. Send neither to skip:
+        the phone then gets whole-crowd effects only.
       requestBody:
         required: true
         content:
@@ -65,6 +72,7 @@ paths:
             schema:
               type: object
               properties:
+                areaId: { type: string, description: An area id from GET /api/venue (matched from the phone's location, or picked on the map) }
                 zone: { $ref: "#/components/schemas/Zone" }
                 calm: { type: boolean }
                 deviceId: { type: string }
@@ -84,7 +92,12 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [zone], properties: { zone: { $ref: "#/components/schemas/Zone" } } }
+            schema:
+              type: object
+              description: areaId, or zone on the grid venue; neither clears the area
+              properties:
+                areaId: { type: string }
+                zone: { $ref: "#/components/schemas/Zone" }
       responses:
         "200":
           description: New area
@@ -95,7 +108,18 @@ paths:
                 properties:
                   deviceId: { type: string }
                   area: { $ref: "#/components/schemas/Area" }
+                  delayMs: { type: number, description: The area's light delay }
+        "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+
+  /api/venue:
+    get:
+      tags: [Fans]
+      summary: The organizer's areas, to match the phone's location or show the pick-your-area map
+      responses:
+        "200":
+          description: Areas
+          content: { application/json: { schema: { type: object, properties: { areas: { type: array, items: { $ref: "#/components/schemas/VenueArea" } } } } } }
 
   /api/show:
     get:
@@ -105,7 +129,8 @@ paths:
         Poll every cfg.pollMs (1 s). Returns the beat grid, running and scheduled cues, and the beat flashes
         for the next pollMs + leadMs, so a phone that polls on time never misses a beat.
         Paint the latest cue whose at <= roomNow < at + dur; a blackout cue wins over all others.
-        Passing deviceId keeps the phone listed on the operator screen.
+        Passing deviceId keeps the phone listed on the operator screen and adds the cues for its area.
+        Without deviceId only whole-crowd cues are returned.
       parameters:
         - { name: deviceId, in: query, required: false, schema: { type: string } }
       responses:
@@ -116,12 +141,16 @@ paths:
   /api/poll/reinitialize:
     post:
       tags: [Votes]
-      summary: Get the open vote, or start one if the last one has closed
+      summary: Get the open vote
+      description: |
+        Votes open on the organizer's timer, after the beat laptop listens for about 10 s.
+        404 "No vote right now." when no vote is open: show the normal show screen and ask again later.
       requestBody:
         content: { application/json: { schema: { type: object, properties: { voterId: { $ref: "#/components/schemas/VoterId" } } } } }
       responses:
         "200": { description: Poll, content: { application/json: { schema: { $ref: "#/components/schemas/Poll" } } } }
         "400": { $ref: "#/components/responses/Error" }
+        "404": { description: No vote right now, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /api/poll/status:
     post:
@@ -143,7 +172,9 @@ paths:
     post:
       tags: [Votes]
       summary: Vote, or change the vote until it locks
-      description: Voting again replaces the earlier vote until locksAt (10 s before the showpiece plays). After that, votes are final.
+      description: |
+        Voting again replaces the earlier vote until locksAt (10 s before the showpiece plays). After that, votes are final.
+        While the vote is open, each area glows in the colour of the option most of its phones picked (glow cues for that area).
       requestBody:
         required: true
         content:
@@ -155,6 +186,7 @@ paths:
                 pollId: { type: string }
                 voterId: { $ref: "#/components/schemas/VoterId" }
                 optionIndex: { type: integer, minimum: 0 }
+                deviceId: { type: string, description: Optional. Lets the vote count toward its area's glow }
       responses:
         "200": { description: Poll with the vote counted, content: { application/json: { schema: { $ref: "#/components/schemas/Poll" } } } }
         "400": { $ref: "#/components/responses/Error" }
@@ -195,7 +227,8 @@ paths:
               type: object
               required: [p]
               properties:
-                fx: { enum: [solid, strobe], default: solid }
+                fx: { enum: [solid, strobe, pulse, glow], default: solid }
+                areas: { type: array, items: { type: string }, description: Only phones in these areas show it. Omit for the whole crowd }
                 dur: { type: integer, minimum: 500, maximum: 60000, default: 6000 }
                 p:
                   type: object
@@ -230,9 +263,100 @@ paths:
         "201": { description: The blackout cue, content: { application/json: { schema: { $ref: "#/components/schemas/Cue" } } } }
         "401": { $ref: "#/components/responses/Error" }
 
+  /api/stage/calm:
+    post:
+      tags: [Operator]
+      summary: Calm mode on or off (a slow soft glow everywhere, no flashing)
+      security: [{ stageKey: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [on], properties: { on: { type: boolean } } } } }
+      responses:
+        "200":
+          description: Calm state and the calm cue (when turned off, the same cue id with dur ending now)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  calm: { type: boolean }
+                  cue: { oneOf: [{ $ref: "#/components/schemas/Cue" }, { type: "null" }] }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/stage/tap:
+    post:
+      tags: [Operator]
+      summary: Tap tempo, for songs with no clear beat
+      description: Send one request per tap. From the 4th tap (taps less than 2 s apart) the tempo follows the taps, in phase with them.
+      security: [{ stageKey: [] }]
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { at: { type: number, description: Room time of the tap; defaults to when the request arrives } } } } }
+      responses:
+        "200":
+          description: Taps so far, and the new tempo once there are 4
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  taps: { type: integer }
+                  tempo: { oneOf: [{ $ref: "#/components/schemas/Tempo" }, { type: "null" }] }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/organizer/venue:
+    put:
+      tags: [Organizer]
+      summary: Replace the venue's areas (the organizer's area editor)
+      description: Phones whose area no longer exists drop to whole-crowd effects until they pick again.
+      security: [{ organizerKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [areas]
+              properties:
+                areas: { type: array, minItems: 1, maxItems: 100, items: { $ref: "#/components/schemas/VenueArea" } }
+      responses:
+        "200": { description: The saved areas, content: { application/json: { schema: { type: object, properties: { areas: { type: array, items: { $ref: "#/components/schemas/VenueArea" } } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/organizer/settings:
+    get:
+      tags: [Organizer]
+      summary: Show settings (the vote timer)
+      security: [{ organizerKey: [] }]
+      responses:
+        "200": { description: Settings, content: { application/json: { schema: { $ref: "#/components/schemas/Settings" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [Organizer]
+      summary: Change some settings; fields left out keep their value
+      security: [{ organizerKey: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Settings" } } }
+      responses:
+        "200": { description: Settings, content: { application/json: { schema: { $ref: "#/components/schemas/Settings" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/organizer/votes:
+    post:
+      tags: [Organizer]
+      summary: Start a vote now, without waiting for the timer (listening first)
+      security: [{ organizerKey: [] }]
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { type: object, properties: { phase: { enum: [listening, open] } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { description: A vote is already under way, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
 components:
   securitySchemes:
     stageKey: { type: apiKey, in: header, name: X-Stage-Key }
+    organizerKey: { type: apiKey, in: header, name: X-Organizer-Key }
 
   responses:
     Error:
@@ -257,7 +381,26 @@ components:
 
     Area:
       type: [string, "null"]
-      description: Row then column, e.g. "FL" (front left) or "MC". null if the fan skipped.
+      description: An area id from GET /api/venue. On the default grid venue, row then column, e.g. "FL" or "MC". null if the fan skipped.
+
+    VenueArea:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, pattern: "^[A-Za-z0-9_-]{1,40}$" }
+        name: { type: string, description: e.g. "Front left" }
+        landmark: { type: string, description: e.g. "By the screens" }
+        outline: { type: [array, "null"], items: { type: object, properties: { lat: { type: number }, lng: { type: number } } }, description: Polygon for matching the phone's location. null on the grid venue }
+        delayMs: { type: number, minimum: 0, maximum: 2000, description: Light delay for this area, copied from the sound engineer's delay settings }
+        map: { type: object, properties: { x: { type: number }, y: { type: number } }, description: Position on the stage map, 0-1 }
+
+    Settings:
+      type: object
+      properties:
+        voteEveryMs: { type: number, description: How often a vote opens. 0 = only when the organizer starts one; otherwise 30000-3600000 }
+        listenMs: { type: number, minimum: 0, maximum: 30000, description: How long the beat laptop listens before the vote opens (default 10000) }
+        voteOpenMinMs: { type: number, minimum: 0, maximum: 300000, description: Shortest time a vote stays open (default 20000) }
+        maxBreakdownWaitMs: { type: number, minimum: 10000, maximum: 600000, description: Longest wait from the timer for a breakdown; then the showpiece plays on the next phrase line (default 60000) }
 
     Tempo:
       type: object
@@ -275,17 +418,22 @@ components:
         id: { type: string }
         at: { type: number, description: Room time it starts }
         dur: { type: number }
+        areas: { type: array, items: { type: string }, description: Present only on area cues; the server sends these only to phones in those areas }
         fx:
           type: string
           description: |
-            beat = one 150 ms beat flash; solid = operator colour; strobe = colour flashing at p.hz;
-            blackout = black, wins over everything. Later: fireworks, ocean, lighters (showpieces), with p.color as a fallback.
-            Unknown fx: paint p.color.
+            beat = one 150 ms beat flash; solid = colour; strobe = colour flashing at p.hz (at most 2);
+            pulse = colour pulsing on the beat; glow = soft colour (vote leaning, per area);
+            calm = slow soft fade in p.color (calm mode, or the beat laptop went quiet);
+            fireworks, ocean, lighters = showpieces, with p.speed and p.intensity;
+            blackout = black, wins over everything. Unknown fx: paint p.color.
         p:
           type: object
           properties:
             color: { $ref: "#/components/schemas/Color" }
             hz: { type: number }
+            speed: { type: number, minimum: 0, maximum: 1 }
+            intensity: { type: number, minimum: 0, maximum: 1 }
 
     Cfg:
       type: object
@@ -302,6 +450,7 @@ components:
         deviceId: { type: string }
         pixel: { type: integer }
         area: { $ref: "#/components/schemas/Area" }
+        delayMs: { type: number, description: Light delay for the phone's area; add it to every cue time }
         x: { type: number, minimum: 0, maximum: 1 }
         y: { type: number, minimum: 0, maximum: 1 }
         roomTime: { type: number }
@@ -320,6 +469,7 @@ components:
         tempos: { type: array, items: { $ref: "#/components/schemas/Tempo" } }
         cues: { type: array, items: { $ref: "#/components/schemas/Cue" } }
         beats: { type: array, items: { $ref: "#/components/schemas/Cue" } }
+        calm: { type: boolean }
         cfg: { $ref: "#/components/schemas/Cfg" }
         seq: { type: integer }
 
@@ -345,8 +495,10 @@ components:
             properties:
               label: { type: string }
               color: { $ref: "#/components/schemas/Color" }
-              strobeOrder: { type: array, items: { type: integer } }
-              id: { enum: [fireworks, ocean, lighters], description: Planned for showpiece votes }
+              strobeOrder: { type: array, items: { type: integer }, description: Kept for the current frontend }
+              id: { enum: [fireworks, ocean, lighters] }
+              speed: { type: number, minimum: 0, maximum: 1 }
+              intensity: { type: number, minimum: 0, maximum: 1 }
         counts: { type: array, items: { type: integer } }
         closesAt: { type: number, description: Same as locksAt }
         locksAt: { type: number, description: After this, votes are final }

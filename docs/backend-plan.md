@@ -31,16 +31,16 @@ There is one Node 20 process, with `ws` as its only dependency. All state is in 
 
 ## Deliverables
 
-1. **Phones sync to a predetermined beat from the server (now).**
-   - The server starts a fixed tempo from configuration (`BPM`, default 120). The first bar starts at least the lead time after start.
-   - A long-running `heartbeat` cue makes every phone pulse on each beat, so the beat is visible.
-   - Phones work out every beat themselves from `tempo` and their clock offset. No message is sent per beat.
-   - The operator can change the tempo. The change takes effect on a future bar line, and the beats before it don't move.
-   - Late joiners and reconnects get the tempo and the running cues in `welcome`.
-2. **The beat comes from the beat laptop.** The laptop gets its own authenticated socket and sends tempo, downbeat phase, energy bands and sections. Tap tempo can override it. If the laptop is lost, phones ease into a calm glow.
-3. **The show director.** It maps song sections to patterns and mood to palettes.
-4. **Votes.** These run on the organizer's timer, with about 10 s of listening first. The AI picks two of the three showpieces to offer. There is one final vote per device, and the winner plays at the next breakdown.
-5. **Areas.** This covers the organizer's area editor, area ids from phones, the per-area delay, and whole-crowd effects only for phones without an area.
+1. **Phones sync to a predetermined beat from the server.** Done.
+2. **The beat comes from the beat laptop.** The laptop hears the song through a cable from the mixer; it is not part of the public API. Its analysis process calls the room's internal hook `applyAnalysis({ bpm, downbeatAt, mood, section, picks, nextBreakdownAt })` about once per bar:
+   - `bpm` and `downbeatAt` move the beat to the music, starting on one of the music's bar lines at least 1.5 s ahead. Small differences (under 0.5 BPM and 20 ms) are ignored, so the beat doesn't jitter.
+   - `picks` are the AI's two showpieces with their colour, speed and intensity; `nextBreakdownAt` is its predicted breakdown. The vote uses both.
+   - If no analysis arrives for 4 s, every phone eases into a calm glow until it returns.
+   - **Done:** the hook and its tests. **Still open:** the analysis program itself (which AI model; being researched), and how it reaches the hook. If it runs on the same machine as the server it calls the hook directly. If not, a private link (for example a local socket) forwards it; that link is not part of the phone API.
+   - Tap tempo from the operator overrides it for songs with no clear beat. Done.
+3. **The show director.** It maps song sections to patterns (groove: heartbeat, build-up: sparkle, drop: blackout then white, breakdown: wave) and mood to palettes, changing on phrase lines. Not started; it only needs the hook above and cues.
+4. **Votes.** Done: organizer timer, about 10 s of listening first, two showpieces from the AI's picks (or from the mood), changeable until 10 s before the showpiece plays, per-area glow, the winner played as a showpiece cue for one phrase.
+5. **Areas.** Done: organizer areas with outlines and light delays, join and Change by area id, area-only cues. The organizer's editor page itself is frontend work.
 
 ## Tests for deliverable 1 (written first)
 

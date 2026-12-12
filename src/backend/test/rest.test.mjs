@@ -41,7 +41,7 @@ test("PUT /api/fans/{deviceId}/area changes the area; unknown devices get 404", 
   const w = await (await call("POST", "/api/fans", { zone: { c: "C", r: "M" } })).json();
   const res = await call("PUT", `/api/fans/${w.deviceId}/area`, { zone: { c: "R", r: "F" } });
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { deviceId: w.deviceId, area: "FR" });
+  assert.deepEqual(await res.json(), { deviceId: w.deviceId, area: "FR", delayMs: 0 });
   assert.equal((await call("PUT", "/api/fans/nope/area", { zone: { c: "R", r: "F" } })).status, 404);
 });
 
