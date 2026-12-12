@@ -221,7 +221,7 @@
       <span><span class="led" id="ledEar"></span><span id="ear">beat laptop: not heard yet</span></span>
     </div>
   </header>
-  <nav class="tabs"><button class="on" data-tab="tabRoom" type="button">Room control</button><button data-tab="tabDesign" type="button">Pattern designer</button></nav>
+  <nav class="tabs"><button class="on" data-tab="tabRoom" type="button">Room control</button><button data-tab="tabDesign" type="button">Pattern designer</button><button data-tab="tabVenue" type="button">Venues</button></nav>
 
   <div class="tab on" id="tabRoom">
   <section class="layout">
@@ -379,6 +379,7 @@
       </aside>
     </section>
   </div>
+  <div class="tab" id="tabVenue"></div>
 </main>
 
 <dialog id="voteDialog">
@@ -429,6 +430,7 @@
 
 <script type="module">
 import QRCode from "qrcode";
+import { setupVenues } from "./src/organizer-venues.js";
 
 const $ = id => document.getElementById(id);
 const fmtClock = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -512,6 +514,7 @@ function onRoom(m) {
     const t3 = performance.now(); samples.push({ rtt: (t3 - t0) - (m.t2 - m.t1), off: ((m.t1 - t0) + (m.t2 - t3)) / 2 }); if (samples.length > 16) samples.shift();
     return;
   }
+  if (m.t === "venue") { loadAreaNames(); venueTab?.refresh(); logEv("room", "the venue in use changed"); return; }
   if (m.t === "room.state" || m.t === "clients") {
     if (Array.isArray(m.clients)) {
       const before = clients.size;
@@ -563,7 +566,10 @@ function onMusic(m) {
 }
 
 // ---------------------------------------------------------------- which phone the preview shows
-fetch("/api/venue").then(r => r.json()).then(v => { for (const a of v.areas || []) areaNames[a.id] = a.name; renderPicker(true); }).catch(() => {});
+const loadAreaNames = () => fetch("/api/venue").then(r => r.json()).then(v => { areaNames = {}; for (const a of v.areas || []) areaNames[a.id] = a.name; renderPicker(true); }).catch(() => {});
+loadAreaNames();
+// the Venues tab (src/organizer-venues.js); when the venue in use changes, the crowd map and phone names follow
+const venueTab = KEY ? setupVenues({ root: $("tabVenue"), key: KEY, onChange: loadAreaNames }) : null;
 const phoneName = c => `Phone ${c.pixel ?? c.cid}${c.area ? ` · ${areaNames[c.area] || c.area}` : ""}`;
 let pickerKey = "";
 function renderPicker(force) {
@@ -946,7 +952,7 @@ function drawCrowd(now) {
   const top = 48, bottom = h - 10, left = 10, right = w - 10;
   crowdBox = { top, bottom, left, right };
   x.strokeStyle = "rgba(245,240,255,.12)"; x.lineWidth = 1;
-  for (let k = 1; k < 3; k++) { const gx = left + (right - left) * k / 3, gy = top + (bottom - top) * k / 3;
+  if (!venueTab?.drawCrowdGrid(x, crowdBox)) for (let k = 1; k < 3; k++) { const gx = left + (right - left) * k / 3, gy = top + (bottom - top) * k / 3;
     x.beginPath(); x.moveTo(gx, top); x.lineTo(gx, bottom); x.stroke(); x.beginPath(); x.moveTo(left, gy); x.lineTo(right, gy); x.stroke(); }
   if (!clients.size) {
     x.fillStyle = "#b8aecf"; x.font = "14px system-ui";
