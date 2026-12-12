@@ -39,7 +39,7 @@ There is one Node 20 process, with `ws` as its only dependency. All state is in 
    - Late joiners and reconnects get the tempo and the running cues in `welcome`.
 2. **The beat comes from the beat laptop.** The laptop gets its own authenticated socket and sends tempo, downbeat phase, energy bands and sections. Tap tempo can override it. If the laptop is lost, phones ease into a calm glow.
 3. **The show director.** It maps song sections to patterns and mood to palettes.
-4. **Votes.** These run on the organizer's timer, with about 10 s of listening first. The AI tailors and orders three showpieces. There is one final vote per device, and the winner plays at the next breakdown.
+4. **Votes.** These run on the organizer's timer, with about 10 s of listening first. The AI picks two of the three showpieces to offer. There is one final vote per device, and the winner plays at the next breakdown.
 5. **Areas.** This covers the organizer's area editor, area ids from phones, the per-area delay, and whole-crowd effects only for phones without an area.
 
 ## Tests for deliverable 1 (written first)
