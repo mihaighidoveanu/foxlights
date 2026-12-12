@@ -158,6 +158,9 @@ export const BUILT_IN_VENUES = Object.freeze([
     ...demoShape({ lat: 44.43735, lng: 26.15245 }, 0, [[-34, 50], [34, 50], [34, -50], [-34, -50]], 60) },
   { id: "piata-constitutiei", name: "Piața Constituției, Bucharest", locate: true,
     ...demoShape({ lat: 44.4302, lng: 26.0893 }, 190, [[-60, 75], [60, 75], [100, 10], [90, -75], [-90, -75], [-100, 10]], 90) },
+  // a plain field, the size the brand page shows: 330 m wide, 270 m deep, stage on the north side
+  { id: "festival-field", name: "Open-air festival field", locate: true,
+    ...demoShape({ lat: 44.4705, lng: 26.0605 }, 0, [[-165, 135], [165, 135], [165, -135], [-165, -135]], 155) },
 ].map(({ id, ...v }) => ({ id, builtIn: true, ...buildVenue(v) })));
 
 /** An area from the old drawn-areas list (outline in lat/lng, map point, own delay). */

@@ -610,7 +610,7 @@ components:
         at: { type: number, description: Room time it starts }
         dur: { type: number }
         areas: { type: array, items: { type: string }, description: Present only on area cues; the server sends these only to phones in those areas }
-        squares: { type: array, items: { type: array, items: { type: integer } }, description: Present only on square cues ([row, col] of the venue's grid) }
+        squares: { type: array, items: { type: array, items: { type: integer } }, description: "Present only on square cues ([row, col] of the venue's grid)" }
         fx:
           type: string
           description: |

@@ -150,3 +150,14 @@ test("grid corners map back onto the same squares", () => {
     assert.deepEqual(cellAt(place, grid, a.lat, a.lng), [r, c]);
   }
 });
+
+test("the open-air festival field demo is 330 m wide and 270 m deep: 9 rows of 11 squares, all nine zones", () => {
+  const v = createVenue();
+  v.activate("festival-field");
+  const venue = v.publicVenue();
+  assert.equal(venue.id, "festival-field");
+  assert.equal(venue.rows, 9);
+  assert.equal(venue.cols, 11);
+  assert.ok(venue.cells.flat().every((id) => id !== null), "a plain rectangle: every square is in");
+  assert.equal(v.areas().length, 9);
+});
