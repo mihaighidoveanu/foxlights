@@ -420,6 +420,13 @@ export function createRoom({
     }
   }
 
+  /** The areas changed: drop areas that are gone, and tell everyone (phones look for their area again). */
+  function venueChanged() {
+    for (const d of devices.values()) if (d.area && !venue.area(d.area)) d.area = null;
+    broadcast({ t: "venue", id: venue.activeId() });
+    announceClients();
+  }
+
   function resolveArea(msg) {
     return venueCall(() => venue.resolve({ areaId: msg.areaId, zone: msg.zone }));
   }
@@ -559,9 +566,22 @@ export function createRoom({
     areaOf: (deviceId) => (typeof deviceId === "string" ? devices.get(deviceId)?.area ?? null : null),
     setAreas(list) {
       const areas = venueCall(() => venue.setAreas(list));
-      for (const d of devices.values()) if (d.area && !venue.area(d.area)) d.area = null;
-      announceClients();
+      venueChanged();
       return areas;
+    },
+    venues: () => ({ activeId: venue.activeId(), venues: venue.venues() }),
+    /** Save a venue; when it is the one in use, phones hear about the new areas. */
+    saveVenue(input, id) {
+      const saved = venueCall(() => venue.saveVenue(input, id));
+      if (saved.id === venue.activeId()) venueChanged();
+      return saved;
+    },
+    deleteVenue: (id) => venueCall(() => venue.deleteVenue(id)),
+    /** Use another venue: phones whose area is gone lose it and are told to find their area again. */
+    activateVenue(id) {
+      venueCall(() => venue.activate(id));
+      venueChanged();
+      return venue.publicVenue();
     },
     showState(deviceId) {
       return showState(touch(deviceId));

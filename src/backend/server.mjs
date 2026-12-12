@@ -53,12 +53,12 @@ export async function startServer({
     res.end(JSON.stringify(data));
   };
 
-  async function readBody(req) {
+  async function readBody(req, limit = 2_048) {
     let size = 0;
     const chunks = [];
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > 2_048) throw new HttpError(413, "Request body is too large.");
+      if (size > limit) throw new HttpError(413, "Request body is too large.");
       chunks.push(chunk);
     }
     try {
@@ -70,6 +70,7 @@ export async function startServer({
     }
   }
 
+  const VENUE_BODY = 64 * 1024; // a 20 x 20 grid with names and landmarks
   const pollRoutes = { "/api/poll/reinitialize": "reinitialize", "/api/poll/status": "status", "/api/poll/vote": "vote" };
   const fail = (status, message) => { throw new HttpError(status, message); };
   const requireStage = (req) => {
@@ -91,7 +92,7 @@ export async function startServer({
       return [200, { t0, t1: receivedAt, t2: roomNow() }];
     }
     if (method === "POST" && pollRoutes[pathname]) return [200, votes[pollRoutes[pathname]](await readBody(req))];
-    if (method === "GET" && pathname === "/api/venue") return [200, { areas: room.venue.areas() }];
+    if (method === "GET" && pathname === "/api/venue") return [200, { areas: room.venue.areas(), venue: room.venue.publicVenue() }];
     if (method === "POST" && pathname === "/api/fans") return [201, room.join(await readBody(req))];
     const area = pathname.match(/^\/api\/fans\/([^/]+)\/area$/);
     if (method === "PUT" && area) {
@@ -123,6 +124,16 @@ export async function startServer({
     if (pathname.startsWith("/api/organizer/")) {
       requireOrganizer(req);
       if (method === "PUT" && pathname === "/api/organizer/venue") return [200, { areas: room.setAreas((await readBody(req)).areas) }];
+      // the venue library: built-in demo venues and the organizer's own grids; one is in use
+      if (method === "GET" && pathname === "/api/organizer/venues") return [200, room.venues()];
+      if (method === "POST" && pathname === "/api/organizer/venues") return [201, room.saveVenue(await readBody(req, VENUE_BODY))];
+      if (method === "PUT" && pathname === "/api/organizer/venues/active") {
+        const { id } = await readBody(req);
+        return [200, { activeId: id, venue: room.activateVenue(id), areas: room.venue.areas() }];
+      }
+      const venueId = pathname.match(/^\/api\/organizer\/venues\/([^/]+)$/);
+      if (venueId && method === "PUT") return [200, room.saveVenue(await readBody(req, VENUE_BODY), decodeURIComponent(venueId[1]))];
+      if (venueId && method === "DELETE") { room.deleteVenue(decodeURIComponent(venueId[1])); return [200, { ok: true }]; }
       if (method === "GET" && pathname === "/api/organizer/settings") return [200, room.venue.settings()];
       if (method === "PUT" && pathname === "/api/organizer/settings") return [200, room.venue.setSettings(await readBody(req))];
       // the showpieces the crowd can vote for (the pattern designer), and the two the next vote would offer
