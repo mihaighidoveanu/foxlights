@@ -261,7 +261,10 @@ class Ear:
         # without a show address it still listens, so the crew can check the sound and the AI first;
         # the Show connection light then asks for the address and key
         if settings.get("source") == "song" and not settings.get("song"):
-            raise ValueError("Pick a test song first.")
+            first = songs()
+            if not first:
+                raise ValueError("No test songs found.")
+            settings["song"] = first[0]           # the list may not have loaded yet in the window: take the first
         self.error = ""
         self.reset_state()
         self.running = True
