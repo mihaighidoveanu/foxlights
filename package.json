@@ -1,0 +1,14 @@
+{
+  "name": "foxlight",
+  "private": true,
+  "workspaces": [
+    "src/frontend",
+    "src/backend"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=foxlight-frontend",
+    "build": "npm run build --workspace=foxlight-frontend",
+    "preview": "npm run preview --workspace=foxlight-frontend",
+    "backend": "node src/backend/server.mjs"
+  }
+}

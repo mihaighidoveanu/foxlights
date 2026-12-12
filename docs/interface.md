@@ -17,7 +17,7 @@ This is the contract between the fan and operator pages (frontend) and the serve
 - A blackout reaches a phone up to one poll later, about 1 s, instead of at once.
 - The server handles one request per phone per second. That is about 300 a second at Hackstage, which is easy; a festival would need several server copies.
 
-**The WebSocket below stays as an optional push channel.** It carries the same JSON shapes. It is what the current frontend already uses, and it is the only way to get an instant blackout. The frontend can move to REST at its own pace.
+**Decision (2026-12-12): REST plus push.** The WebSocket below is the push channel. It carries the same JSON shapes. It is what the current frontend already uses, and it is the only way to get an instant blackout. The frontend can move to REST at its own pace.
 
 The rest of this file describes the WebSocket messages and rules shared by both.
 
@@ -141,7 +141,7 @@ These will use the same poll API and the same poll view, so the frontend needs n
 
 ## Running the backend for frontend work
 
-From the repo root, after the `backend` and `frontend` branches are merged:
+From the repo root (the `frontend` branch is merged into `backend`):
 
 ```bash
 npm install
@@ -151,7 +151,7 @@ npm run dev         # Vite on :5173, proxies /ws and /api to :3000
 
 The real backend runs on its own with a fixed beat, so it can stand in as the mock. Set `BPM=…` to change the start tempo and `STAGE_KEY=…` for the operator page. `http://localhost:3000/` serves a bare beat test page.
 
-**Docker:** `Dockerfile.backend` copies only `server.mjs`, but the backend is now several files. Change its copy line to `COPY src/backend ./` (keeping `CMD ["node", "server.mjs"]`) when merging.
+**Docker:** `Dockerfile.backend` copies the whole `src/backend` folder, since the backend is several files. Backend tests: `cd src/backend && npm test`.
 
 ## Checking the contract
 

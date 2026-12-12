@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 220" role="img" aria-label="Val the fox">
+  <defs>
+    <linearGradient id="hood" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#6FD3FF"/>
+      <stop offset="1" stop-color="#C9A7FF"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 171c6-34 32-58 78-58s72 24 78 58c-23 19-49 28-78 28s-55-9-78-28Z" fill="url(#hood)" stroke="#1E1B2E" stroke-width="10"/>
+  <path d="M54 84 37 38l47 24M166 84l17-46-47 24" fill="#FFB38A" stroke="#1E1B2E" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M55 76c8-33 34-51 55-51s47 18 55 51c-7 39-26 70-55 70S62 115 55 76Z" fill="#FFB38A" stroke="#1E1B2E" stroke-width="10"/>
+  <path d="m110 25 18 44-18 13-18-13Z" fill="#FFF4E6"/>
+  <path d="M62 93c13-9 29-9 42 3M158 93c-13-9-29-9-42 3" fill="none" stroke="#1E1B2E" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="82" cy="91" r="5" fill="#1E1B2E"/>
+  <circle cx="138" cy="91" r="5" fill="#1E1B2E"/>
+  <path d="m110 110-15 13h30Z" fill="#1E1B2E"/>
+  <path d="M75 119c18 25 52 25 70 0-6 31-22 47-35 47s-29-16-35-47Z" fill="#FFF4E6"/>
+  <path d="M97 149c8 7 18 7 26 0" fill="none" stroke="#1E1B2E" stroke-width="7" stroke-linecap="round"/>
+</svg>

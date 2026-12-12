@@ -1,0 +1,791 @@
+import "./style.css";
+import { ClockSync } from "./clock-sync";
+
+if (window.location.pathname === "/stage" || window.location.pathname === "/stage/") {
+  void import("./stage");
+}
+
+const app = document.querySelector<HTMLDivElement>("#app");
+if (!app) throw new Error("App root not found");
+
+type Column = "Left" | "Center" | "Right";
+type Row = "Front" | "Middle" | "Back";
+type Screen = "join" | "ready" | "show";
+type ShowPhase = "loading" | "poll" | "strobe" | "error";
+
+interface PollOption {
+  label: string;
+  color: string;
+  strobeOrder: number[];
+}
+
+interface PollData {
+  pollId: string;
+  question: string;
+  options: PollOption[];
+  counts: number[];
+  closesAt: number;
+  remainingMs: number;
+  receivedAt: number;
+  status: "open" | "closing" | "closed";
+  winnerIndex: number | null;
+  myVoteIndex: number | null;
+}
+
+interface RoomCue {
+  id: string;
+  at: number;
+  dur: number;
+  fx: string;
+  p: { color?: string };
+}
+
+const state = {
+  screen: "join" as Screen,
+  phase: "loading" as ShowPhase,
+  column: "Center" as Column,
+  row: "Middle" as Row,
+  calm: false,
+  pixel: 347,
+  wakeLock: null as WakeLockSentinel | null,
+  poll: null as PollData | null,
+  pollVisible: true,
+  voteBusy: false,
+  statusBusy: false,
+  error: "",
+  strobeOrder: [0, 1, 2],
+  winnerLabel: "",
+  roomSocket: null as WebSocket | null,
+  clockSync: null as ClockSync | null,
+  cues: [] as RoomCue[],
+};
+
+const palette = {
+  night: "#1E1B2E",
+  plum: "#3A2F5B",
+  dusk: "#5B4B8A",
+  mist: "#F5F0FF",
+  pink: "#FF7AC6",
+  sky: "#6FD3FF",
+  mint: "#7CF5C4",
+  lemon: "#FFE66D",
+  peach: "#FFB38A",
+};
+
+const strobeColors = [
+  { r: 255, g: 128, b: 110 },
+  { r: 124, g: 245, b: 196 },
+  { r: 255, g: 230, b: 109 },
+];
+const strobeDurationMs = 8_000;
+const voterIdKey = "foxlight-voter-id";
+
+let pollTimer: number | undefined;
+let strobeTimer: number | undefined;
+let reconnectTimer: number | undefined;
+
+function getVoterId() {
+  let voterId = window.localStorage.getItem(voterIdKey);
+  if (!voterId) {
+    voterId = crypto.randomUUID();
+    window.localStorage.setItem(voterIdKey, voterId);
+  }
+  return voterId;
+}
+
+function renderJoin() {
+  app!.innerHTML = `
+    <main class="join-screen">
+      <section class="join-card" aria-labelledby="join-title">
+        <header class="brand">
+          <img class="brand-mascot" src="/val.svg" alt="Val, the FoxLight mascot" />
+          <div>
+            <p class="eyebrow">FoxLight</p>
+            <h1 id="join-title">Turn your phone into a light</h1>
+          </div>
+        </header>
+
+        <p class="subtitle">Pick where you're standing. Your phone becomes one pixel of the show.</p>
+
+        <div class="picker" aria-label="Choose your seat zone">
+          <div class="picker-heading">
+            <span>Choose your spot</span>
+            <button class="text-button" id="skip-seat" type="button">Skip</button>
+          </div>
+
+          <div class="seat-grid" role="radiogroup" aria-label="Seat position">
+            ${(["Left", "Center", "Right"] as Column[]).map((column) =>
+              (["Front", "Middle", "Back"] as Row[]).map((row) => `
+                <button
+                  class="seat ${state.column === column && state.row === row ? "selected" : ""}"
+                  type="button"
+                  role="radio"
+                  aria-checked="${state.column === column && state.row === row}"
+                  data-column="${column}"
+                  data-row="${row}"
+                  aria-label="${column}, ${row}"
+                >
+                  ${column === "Center" && row === "Middle" ? '<span class="seat-dot"></span>' : ""}
+                </button>
+              `).join("")
+            ).join("")}
+          </div>
+
+          <div class="seat-labels" aria-hidden="true">
+            <span>Back</span><span>Middle</span><span>Front</span>
+          </div>
+          <div class="column-labels" aria-hidden="true">
+            <span>Left</span><span>Center</span><span>Right</span>
+          </div>
+        </div>
+
+        <label class="calm-row">
+          <span>
+            <strong>Calm mode</strong>
+            <small>Soft fades, no flashing</small>
+          </span>
+          <input id="calm-toggle" type="checkbox" ${state.calm ? "checked" : ""} />
+          <span class="toggle" aria-hidden="true"></span>
+        </label>
+
+        <div class="notice">
+          <span class="notice-icon" aria-hidden="true">i</span>
+          <p>This show uses flashing lights. If you have photosensitive epilepsy or are sensitive to flashing, turn on Calm mode or skip this one.</p>
+        </div>
+
+        <button class="join-button" id="join-button" type="button">
+          <span>Join the show</span>
+          <span aria-hidden="true">→</span>
+        </button>
+        ${state.error ? `<p class="join-error" role="alert">${escapeHtml(state.error)}</p>` : ""}
+      </section>
+    </main>
+  `;
+
+  document.querySelectorAll<HTMLButtonElement>("[data-column]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.column = button.dataset.column as Column;
+      state.row = button.dataset.row as Row;
+      renderJoin();
+    });
+  });
+
+  document.querySelector("#skip-seat")?.addEventListener("click", () => {
+    state.column = "Center";
+    state.row = "Middle";
+    renderJoin();
+  });
+
+  const calmToggle = document.querySelector<HTMLInputElement>("#calm-toggle");
+  calmToggle?.addEventListener("change", () => {
+    state.calm = calmToggle.checked;
+  });
+
+  document.querySelector("#join-button")?.addEventListener("click", joinShow);
+}
+
+async function requestWakeLock() {
+  try {
+    if ("wakeLock" in navigator) {
+      state.wakeLock = await navigator.wakeLock.request("screen");
+    }
+  } catch {
+    // The join copy provides the Auto-Lock fallback.
+  }
+}
+
+async function joinShow() {
+  void requestWakeLock();
+
+  try {
+    if (document.documentElement.requestFullscreen && /Android/i.test(navigator.userAgent)) {
+      await document.documentElement.requestFullscreen();
+    }
+  } catch {
+    // Fullscreen is optional on unsupported browsers.
+  }
+
+  try {
+    await connectToRoom();
+  } catch (error) {
+    state.error = error instanceof Error ? error.message : "Could not connect to the show.";
+    renderJoin();
+    return;
+  }
+
+  state.error = "";
+  state.phase = "poll";
+  state.screen = "ready";
+  renderReady();
+  window.setTimeout(() => {
+    state.screen = "show";
+    renderShow();
+  }, 900);
+}
+
+function renderReady() {
+  app!.innerHTML = `
+    <main class="ready-screen">
+      <img class="ready-mascot" src="/val.svg" alt="" />
+      <div class="ready-ring" aria-hidden="true">
+        <span>Pixel #${state.pixel}</span>
+      </div>
+      <h1>You're in!</h1>
+      <p>Keep this page open, screen on, brightness up.</p>
+      <p class="hold-copy">Hold your phone up when Val says so.</p>
+    </main>
+  `;
+}
+
+function renderShow() {
+  app!.innerHTML = `
+    <main class="show-screen">
+      <canvas id="light-canvas" aria-hidden="true"></canvas>
+      <div id="poll-root"></div>
+      <button class="reopen-poll" id="reopen-poll" type="button" hidden>Vote now</button>
+      <p class="phase-message" id="phase-message" role="status" aria-live="polite"></p>
+      <button class="retry-poll" id="retry-poll" type="button" hidden>Retry</button>
+      <button class="menu-button" id="menu-button" type="button" aria-label="Open menu">•••</button>
+      <aside class="quick-menu" id="quick-menu" aria-label="Show menu" hidden>
+        <label class="menu-calm">
+          <span>Calm mode</span>
+          <input id="menu-calm" type="checkbox" ${state.calm ? "checked" : ""} />
+        </label>
+        <button id="leave-button" type="button">Leave show</button>
+      </aside>
+    </main>
+  `;
+
+  startLightCanvas();
+  updatePollUI();
+
+  const menuButton = document.querySelector("#menu-button");
+  const quickMenu = document.querySelector<HTMLElement>("#quick-menu");
+  menuButton?.addEventListener("click", () => {
+    if (quickMenu) quickMenu.hidden = !quickMenu.hidden;
+  });
+
+  document.querySelector("#reopen-poll")?.addEventListener("click", () => {
+    state.pollVisible = true;
+    updatePollUI();
+  });
+
+  document.querySelector("#retry-poll")?.addEventListener("click", () => {
+    void initializePoll();
+  });
+
+  const menuCalm = document.querySelector<HTMLInputElement>("#menu-calm");
+  menuCalm?.addEventListener("change", () => {
+    state.calm = menuCalm.checked;
+  });
+
+  document.querySelector("#leave-button")?.addEventListener("click", () => {
+    window.clearInterval(pollTimer);
+    window.clearTimeout(strobeTimer);
+    window.clearTimeout(reconnectTimer);
+    reconnectTimer = undefined;
+    state.clockSync?.close();
+    state.roomSocket?.close();
+    state.clockSync = null;
+    state.roomSocket = null;
+    state.screen = "join";
+    document.documentElement.style.background = palette.night;
+    document.body.style.background = palette.night;
+    renderJoin();
+  });
+
+  void initializePoll();
+}
+
+async function connectToRoom() {
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(`${protocol}//${location.host}/ws`);
+  const clock = new ClockSync(socket);
+  state.roomSocket = socket;
+  state.clockSync = clock;
+
+  const opened = new Promise<void>((resolve, reject) => {
+    const timeout = window.setTimeout(() => reject(new Error("Timed out connecting to the show.")), 5_000);
+    socket.addEventListener("open", () => {
+      window.clearTimeout(timeout);
+      resolve();
+    }, { once: true });
+    socket.addEventListener("error", () => {
+      window.clearTimeout(timeout);
+      reject(new Error("Could not connect to the show server."));
+    }, { once: true });
+  });
+  try {
+    await opened;
+  } catch (error) {
+    clock.close();
+    socket.close();
+    if (state.roomSocket === socket) state.roomSocket = null;
+    if (state.screen !== "join") scheduleRoomReconnect();
+    throw error;
+  }
+  socket.send(JSON.stringify({
+    t: "hello",
+    zone: {
+      c: state.column === "Left" ? "L" : state.column === "Right" ? "R" : "C",
+      r: state.row === "Front" ? "F" : state.row === "Back" ? "B" : "M",
+    },
+    calm: state.calm,
+  }));
+
+  const welcomed = new Promise<void>((resolve, reject) => {
+    const timeout = window.setTimeout(() => reject(new Error("The room did not send a welcome message.")), 3_500);
+    const onMessage = (event: MessageEvent) => {
+      const message = parseRoomMessage(event.data);
+      if (message?.t === "welcome") {
+        window.clearTimeout(timeout);
+        socket.removeEventListener("message", onMessage);
+        resolve();
+      }
+    };
+    socket.addEventListener("message", onMessage);
+  });
+  socket.addEventListener("message", onRoomMessage);
+  socket.addEventListener("close", onRoomClose);
+
+  try {
+    await Promise.all([welcomed, clock.synchronize()]);
+    state.error = "";
+    if (state.screen === "show") updatePollUI();
+  } catch (error) {
+    clock.close();
+    socket.close();
+    if (state.roomSocket === socket) state.roomSocket = null;
+    if (state.screen !== "join") scheduleRoomReconnect();
+    throw error;
+  }
+}
+
+function onRoomMessage(event: MessageEvent) {
+  const message = parseRoomMessage(event.data);
+  if (!message) return;
+
+  if (message.t === "welcome") {
+    if (typeof message.pixel === "number" && Number.isInteger(message.pixel)) state.pixel = message.pixel;
+    if (Array.isArray(message.cues)) state.cues = message.cues.filter(isRoomCue);
+  } else if (message.t === "cue" && isRoomCue(message)) {
+    const now = state.clockSync?.roomNow() ?? performance.now();
+    state.cues = [...state.cues.filter((cue) => cue.id !== message.id && cue.at + cue.dur >= now), message];
+  } else if (message.t === "error" && typeof message.error === "string") {
+    state.error = message.error;
+    if (state.screen === "show") updatePollUI();
+  }
+}
+
+function onRoomClose() {
+  state.clockSync?.close();
+  if (state.roomSocket?.readyState === WebSocket.CLOSED) {
+    state.roomSocket = null;
+    if (state.screen !== "join") {
+      state.error = "Connection lost. Reconnecting…";
+      updatePollUI();
+    }
+    scheduleRoomReconnect();
+  }
+}
+
+function scheduleRoomReconnect() {
+  if (state.screen === "join" || reconnectTimer !== undefined) return;
+  reconnectTimer = window.setTimeout(() => {
+    reconnectTimer = undefined;
+    if (state.screen === "join" || state.roomSocket) return;
+    void connectToRoom().catch((error: unknown) => {
+      state.error = error instanceof Error ? error.message : "Could not reconnect to the show.";
+      updatePollUI();
+      scheduleRoomReconnect();
+    });
+  }, 500 + Math.random() * 1_000);
+}
+
+function parseRoomMessage(data: unknown): Record<string, unknown> | null {
+  try {
+    const message: unknown = JSON.parse(String(data));
+    return isRecord(message) && typeof message.t === "string" ? message : null;
+  } catch {
+    return null;
+  }
+}
+
+function isRoomCue(value: unknown): value is RoomCue {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.at === "number"
+    && typeof value.dur === "number"
+    && typeof value.fx === "string"
+    && isRecord(value.p);
+}
+
+function renderPoll() {
+  const poll = state.poll;
+  if (!poll) return "";
+  const remainingMs = Math.max(0, poll.remainingMs - (performance.now() - poll.receivedAt));
+  const total = poll.counts.reduce((sum, count) => sum + count, 0);
+  const votingOpen = poll.status === "open" && remainingMs > 0;
+
+  return `
+    <section class="poll-card" aria-labelledby="poll-title">
+      <div class="poll-topline">
+        <img src="/val.svg" alt="" />
+        <div>
+          <span>Val asks · ${votingOpen ? "Vote for the strobe" : "Closing"}</span>
+          <h2 id="poll-title">${escapeHtml(poll.question)}</h2>
+        </div>
+        <time id="poll-countdown">${Math.ceil(remainingMs / 1000)}s</time>
+      </div>
+      <div class="poll-options">
+        ${poll.options.map((option, index) => {
+          const count = poll.counts[index] ?? 0;
+          const percent = total === 0 ? 0 : Math.round((count / total) * 100);
+          return `
+            <button class="poll-option ${poll.myVoteIndex === index ? "selected" : ""}" type="button" data-option="${index}" ${!votingOpen || state.voteBusy ? "disabled" : ""}>
+              <span class="option-fill" style="width:${percent}%; background:${option.color}"></span>
+              <span class="option-label">${escapeHtml(option.label)}</span>
+              <strong>${percent}%</strong>
+            </button>
+          `;
+        }).join("")}
+      </div>
+      <p class="poll-hint">${poll.myVoteIndex === null ? "Choose a sequence. Your screen will flash when voting ends." : "Vote saved. Reopen this panel to change your vote before it closes."}</p>
+      ${state.error ? `<p class="poll-error" role="alert">${escapeHtml(state.error)}</p>` : ""}
+      <button class="hide-poll" id="hide-poll" type="button">Hide voting</button>
+    </section>
+  `;
+}
+
+function updatePollUI() {
+  const root = document.querySelector<HTMLElement>("#poll-root");
+  if (!root) return;
+  root.innerHTML = state.phase === "poll" && state.poll && state.pollVisible ? renderPoll() : "";
+
+  const reopenButton = document.querySelector<HTMLButtonElement>("#reopen-poll");
+  if (reopenButton) {
+    reopenButton.hidden = state.phase !== "poll" || state.pollVisible;
+    reopenButton.textContent = state.poll?.myVoteIndex === null ? "Show voting" : "Vote again";
+  }
+
+  const phaseMessage = document.querySelector<HTMLElement>("#phase-message");
+  if (phaseMessage) {
+    if (state.phase === "loading") phaseMessage.textContent = "Preparing the next vote…";
+    else if (state.phase === "strobe") phaseMessage.textContent = `The crowd chose ${state.winnerLabel}`;
+    else if (state.phase === "error") phaseMessage.textContent = state.error;
+    else if (state.error) phaseMessage.textContent = state.error;
+    else phaseMessage.textContent = state.pollVisible
+      ? ""
+      : state.poll?.myVoteIndex === null ? "Voting is open." : "Your vote is saved. You can change it before the poll closes.";
+  }
+
+  const retryButton = document.querySelector<HTMLButtonElement>("#retry-poll");
+  if (retryButton) retryButton.hidden = state.phase !== "error";
+
+  root.querySelectorAll<HTMLButtonElement>("[data-option]").forEach((button) => {
+    button.addEventListener("click", () => {
+      void submitVote(Number(button.dataset.option));
+    });
+  });
+  root.querySelector("#hide-poll")?.addEventListener("click", () => {
+    state.pollVisible = false;
+    updatePollUI();
+  });
+}
+
+async function submitVote(optionIndex: number) {
+  if (!state.poll || state.phase !== "poll" || state.voteBusy) return;
+  state.voteBusy = true;
+  state.error = "";
+  updatePollUI();
+
+  try {
+    const response = await fetch("/api/poll/vote", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pollId: state.poll.pollId,
+        voterId: getVoterId(),
+        optionIndex,
+      }),
+    });
+    const updatedPoll = await readPollResponse(response);
+    if (state.screen !== "show") return;
+    state.poll = updatedPoll;
+    state.pollVisible = false;
+  } catch (error) {
+    if (state.screen !== "show") return;
+    state.error = error instanceof Error ? error.message : "Could not submit your vote.";
+  } finally {
+    state.voteBusy = false;
+    updatePollUI();
+  }
+}
+
+async function initializePoll() {
+  window.clearInterval(pollTimer);
+  window.clearTimeout(strobeTimer);
+  state.phase = "loading";
+  state.pollVisible = true;
+  state.error = "";
+  updatePollUI();
+
+  try {
+    const response = await fetch("/api/poll/reinitialize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ voterId: getVoterId() }),
+    });
+    const poll = await readPollResponse(response);
+    if (state.screen !== "show") return;
+    state.poll = poll;
+    state.pollVisible = poll.myVoteIndex === null;
+    state.phase = "poll";
+    pollTimer = window.setInterval(() => void refreshPollStatus(), 500);
+    updatePollUI();
+  } catch (error) {
+    if (state.screen !== "show") return;
+    state.phase = "error";
+    state.error = error instanceof Error ? error.message : "Could not start the poll.";
+    updatePollUI();
+  }
+}
+
+async function refreshPollStatus() {
+  if (!state.poll || state.phase !== "poll" || state.statusBusy || state.voteBusy) return;
+  state.statusBusy = true;
+  try {
+    const response = await fetch("/api/poll/status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pollId: state.poll.pollId, voterId: getVoterId() }),
+    });
+    if (response.status === 404) {
+      await initializePoll();
+      return;
+    }
+    const poll = await readPollResponse(response);
+    if (state.screen !== "show") return;
+    const previousPoll = state.poll;
+    const hadError = Boolean(state.error);
+    state.poll = poll;
+    state.error = "";
+    if (previousPoll.myVoteIndex === null && poll.myVoteIndex !== null) {
+      state.pollVisible = false;
+    }
+    if (poll.status === "closed" && poll.winnerIndex !== null) {
+      startStrobe(poll);
+    } else if (hadError
+      || poll.status !== previousPoll.status
+      || poll.myVoteIndex !== previousPoll.myVoteIndex
+      || poll.counts.some((count, index) => count !== previousPoll.counts[index])) {
+      updatePollUI();
+    } else {
+      updatePollCountdown();
+    }
+  } catch (error) {
+    if (state.screen !== "show") return;
+    state.error = error instanceof Error ? error.message : "Could not refresh poll status.";
+    updatePollUI();
+  } finally {
+    state.statusBusy = false;
+  }
+}
+
+function updatePollCountdown() {
+  const countdown = document.querySelector<HTMLElement>("#poll-countdown");
+  if (!countdown || !state.poll) return;
+  const remainingMs = Math.max(0, state.poll.remainingMs - (performance.now() - state.poll.receivedAt));
+  countdown.textContent = `${Math.ceil(remainingMs / 1000)}s`;
+}
+
+function startStrobe(poll: PollData) {
+  window.clearInterval(pollTimer);
+  const winnerIndex = poll.winnerIndex;
+  if (winnerIndex === null) {
+    state.phase = "error";
+    state.error = "The poll result is missing its winning option.";
+    updatePollUI();
+    return;
+  }
+  const winner = poll.options[winnerIndex];
+  if (!winner) {
+    state.phase = "error";
+    state.error = "The poll result did not contain a valid winning option.";
+    updatePollUI();
+    return;
+  }
+
+  state.strobeOrder = winner.strobeOrder;
+  state.winnerLabel = winner.label;
+  state.phase = "strobe";
+  updatePollUI();
+  strobeTimer = window.setTimeout(() => void initializePoll(), strobeDurationMs);
+}
+
+async function readPollResponse(response: Response): Promise<PollData> {
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const message = isRecord(payload) && typeof payload.error === "string"
+      ? payload.error
+      : `Poll request failed (${response.status}).`;
+    throw new Error(message);
+  }
+  if (!isRecord(payload)
+    || typeof payload.pollId !== "string"
+    || typeof payload.question !== "string"
+    || !Array.isArray(payload.options)
+    || !Array.isArray(payload.counts)
+    || typeof payload.closesAt !== "number"
+    || !Number.isFinite(payload.closesAt)
+    || typeof payload.remainingMs !== "number"
+    || !Number.isFinite(payload.remainingMs)
+    || !["open", "closing", "closed"].includes(String(payload.status))
+    || !(payload.winnerIndex === null || (typeof payload.winnerIndex === "number" && Number.isInteger(payload.winnerIndex)))
+    || !(payload.myVoteIndex === null || (typeof payload.myVoteIndex === "number" && Number.isInteger(payload.myVoteIndex)))
+    || (payload.status === "closed" && payload.winnerIndex === null)
+    || (payload.status !== "closed" && payload.winnerIndex !== null)) {
+    throw new Error("The poll API returned an invalid response.");
+  }
+
+  const options = payload.options.map((option): PollOption => {
+    if (!isRecord(option)
+      || typeof option.label !== "string"
+      || typeof option.color !== "string"
+      || !/^#[\da-f]{6}$/i.test(option.color)
+      || !Array.isArray(option.strobeOrder)
+      || option.strobeOrder.length !== strobeColors.length
+      || !option.strobeOrder.every((index) => Number.isInteger(index) && index >= 0 && index < strobeColors.length)
+      || new Set(option.strobeOrder).size !== strobeColors.length) {
+      throw new Error("The poll API returned an invalid option.");
+    }
+    return {
+      label: option.label,
+      color: option.color,
+      strobeOrder: option.strobeOrder as number[],
+    };
+  });
+  if (options.length < 2 || options.length > 4
+    || payload.counts.length !== options.length
+    || !payload.counts.every((count) => Number.isInteger(count) && count >= 0)
+    || (payload.winnerIndex !== null
+      && (typeof payload.winnerIndex !== "number" || payload.winnerIndex < 0 || payload.winnerIndex >= options.length))
+    || (payload.myVoteIndex !== null
+      && (typeof payload.myVoteIndex !== "number" || payload.myVoteIndex < 0 || payload.myVoteIndex >= options.length))) {
+    throw new Error("The poll API returned invalid poll counts.");
+  }
+
+  return {
+    pollId: payload.pollId,
+    question: payload.question,
+    options,
+    counts: payload.counts as number[],
+    closesAt: payload.closesAt,
+    remainingMs: Math.max(0, payload.remainingMs),
+    receivedAt: performance.now(),
+    status: payload.status as PollData["status"],
+    winnerIndex: payload.winnerIndex as number | null,
+    myVoteIndex: payload.myVoteIndex as number | null,
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function escapeHtml(value: string) {
+  const escaped: Record<string, string> = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  };
+  return value.replace(/[&<>"']/g, (character) => escaped[character] ?? character);
+}
+
+const STATIC_COLOR_CYCLE_TIME = 2400;
+const colorCycleTime = STATIC_COLOR_CYCLE_TIME / 2;
+
+function startLightCanvas() {
+  const canvas = document.querySelector<HTMLCanvasElement>("#light-canvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas!.width = window.innerWidth * dpr;
+    canvas!.height = window.innerHeight * dpr;
+  }
+
+  resize();
+  window.addEventListener("resize", resize);
+
+  let lastFrame = performance.now();
+  let phaseTime = 0;
+  let lastPhase = state.phase;
+
+  function frame(now: number) {
+    const delta = Math.min(Math.max(now - lastFrame, 0), 32);
+    lastFrame = now;
+    if (state.phase !== lastPhase) {
+      lastPhase = state.phase;
+      phaseTime = 0;
+    } else {
+      phaseTime += delta;
+    }
+
+    let color = palette.night;
+    if (state.phase === "strobe") {
+      const sequenceLength = state.strobeOrder.length;
+      if (state.calm) {
+        const position = (phaseTime / colorCycleTime) % sequenceLength;
+        const current = strobeColors[state.strobeOrder[Math.floor(position)]];
+        const next = strobeColors[state.strobeOrder[(Math.floor(position) + 1) % sequenceLength]];
+        const blend = position % 1;
+        const r = Math.round(current.r + (next.r - current.r) * blend);
+        const g = Math.round(current.g + (next.g - current.g) * blend);
+        const b = Math.round(current.b + (next.b - current.b) * blend);
+        color = `rgb(${r}, ${g}, ${b})`;
+      } else {
+        const periodMs = 500;
+        const flashMs = 220;
+        const phase = phaseTime % periodMs;
+        const sequenceIndex = state.strobeOrder[Math.floor(phaseTime / periodMs) % sequenceLength];
+        const flash = strobeColors[sequenceIndex];
+        color = phase < flashMs
+          ? `rgb(${flash.r}, ${flash.g}, ${flash.b})`
+          : palette.night;
+      }
+    }
+
+    const roomNow = state.clockSync?.roomNow() ?? performance.now();
+    const activeCues = state.cues.filter((item) => item.at <= roomNow && roomNow < item.at + item.dur);
+    const cue = activeCues.find((item) => item.fx === "blackout") ?? activeCues.at(-1);
+    if (cue) {
+      color = cue.fx === "blackout" ? "#000000" : cue.p.color ?? color;
+    }
+
+    ctx!.setTransform(1, 0, 0, 1, 0, 0);
+    ctx!.fillStyle = color;
+    ctx!.fillRect(0, 0, canvas!.width, canvas!.height);
+    document.documentElement.style.background = color;
+    document.body.style.background = color;
+    app?.style.setProperty("--show-color", color);
+
+    if (state.screen === "show") requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && state.screen !== "join" && state.wakeLock === null) {
+    void requestWakeLock();
+  }
+});
+
+if (window.location.pathname !== "/stage" && window.location.pathname !== "/stage/") {
+  renderJoin();
+}
