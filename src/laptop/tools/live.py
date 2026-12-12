@@ -3,6 +3,7 @@ the show in real time, for one fan's phone and for a whole simulated crowd.
 
   python tools/live.py                       # songs from <repo>/visualiser/, opens the browser
   python tools/live.py --songs ~/Music/test  # another folder of songs
+  python tools/live.py --song "Brain Dance.mp3"   # open with that song picked
   python tools/live.py --no-feeling          # skip the CLAP mood AI (measurements only)
 
 The browser plays the song and tells this program, several times a second, how
@@ -203,7 +204,7 @@ def make_http(songs_dir: Path, ws_port: int):
     return Handler
 
 
-async def serve(engine: Engine, songs_dir: Path, http_port: int, ws_port: int, open_browser: bool) -> None:
+async def serve(engine: Engine, songs_dir: Path, http_port: int, ws_port: int, open_browser: bool, song: str | None = None) -> None:
     import websockets
 
     async def on_ws(ws):
@@ -218,7 +219,7 @@ async def serve(engine: Engine, songs_dir: Path, http_port: int, ws_port: int, o
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", http_port), make_http(songs_dir, ws_port))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     async with websockets.serve(on_ws, "127.0.0.1", ws_port, max_size=2 ** 20):
-        url = f"http://localhost:{http_port}/"
+        url = f"http://localhost:{http_port}/" + (f"?song={urllib.parse.quote(song)}" if song else "")
         print(f"Live visualiser at {url}  (songs from {songs_dir})", flush=True)
         if open_browser:
             webbrowser.open(url)
@@ -231,6 +232,7 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8765, help="page port (the live feed uses the next one)")
     ap.add_argument("--model", default="small0", help="Beat This! checkpoint (small0 or final0)")
     ap.add_argument("--no-feeling", action="store_true", help="skip the CLAP mood AI")
+    ap.add_argument("--song", help="pick this song (a file name in the songs folder) when the page opens")
     ap.add_argument("--no-browser", action="store_true", help="don't open the browser")
     a = ap.parse_args()
     songs = Path(a.songs).expanduser()
@@ -238,7 +240,7 @@ def main() -> None:
         sys.exit(f"no songs folder at {songs}")
     engine = Engine(a.model, feeling=not a.no_feeling)
     try:
-        asyncio.run(serve(engine, songs, a.port, a.port + 1, not a.no_browser))
+        asyncio.run(serve(engine, songs, a.port, a.port + 1, not a.no_browser, a.song))
     except KeyboardInterrupt:
         pass
 

@@ -237,6 +237,8 @@ async function loadSong(name) {
 
 fetch("/songs").then(r => r.json()).then(list => {
   $("songs").innerHTML = '<option value="">Pick a song...</option>' + list.map(s => `<option>${s.replace(/</g, "&lt;")}</option>`).join("");
+  const want = new URLSearchParams(location.search).get("song");   // ?song=Brain%20Dance.mp3 picks it up front
+  if (want && list.includes(want)) { $("songs").value = want; const go = () => wsOk ? loadSong(want) : setTimeout(go, 200); go(); }
 });
 $("songs").onchange = e => e.target.value && loadSong(e.target.value);
 $("play").onclick = () => audio.paused ? audio.play() : audio.pause();
@@ -336,7 +338,11 @@ function hash01(n) { let t = (n * 2654435761) >>> 0; t ^= t >>> 16; t = Math.imu
 // what one phone shows at its own clock time t
 function phoneColour(u, t, g, mood, which) {
   const pal = (mood ? mood.palette : IDLE_PAL).map(hex), energy = mood ? mood.energy : 0.3;
-  if (!g) return [pal[1], 0.4];
+  if (!g) {   // still listening for its first prediction: a soft, slow glow breathing gently from the stage to the back
+    const w = performance.now() / 1000;
+    const breathe = 0.5 + 0.5 * Math.sin(2 * Math.PI * (w / 4 - u.y * 0.6));
+    return [mood ? pal[1] : [190, 170, 235], 0.28 + 0.3 * breathe];
+  }
   const p = 60 / g.bpm, barLen = p * g.bpb;
   const k = Math.floor((t - g.downbeat) / p), ph = (t - g.downbeat) / p - k;
   const inBar = ((k % g.bpb) + g.bpb) % g.bpb, bar = Math.floor(k / g.bpb) - (u.stale ? 1 : 0);
@@ -505,7 +511,7 @@ function frame() {
     else {
       const [c, l] = phoneColour(u, t + u.off, g, mood, which);
       $("screen").style.background = css(c, Math.min(1.25, l));
-      $("phoneCap").textContent = !songName ? "pick a song" : mood ? `${which === "music" ? "music decides" : SHOW[which] + " " + which}` : (audio.paused ? "press play" : "listening...");
+      $("phoneCap").textContent = !songName ? "pick a song" : !g ? (audio.paused ? "press play" : "listening for the beat...") : `${which === "music" ? "music decides" : SHOW[which] + " " + which}`;
       $("phoneNote").textContent = `${who}: ` + (u.inSync ? "in sync with everyone." : `out of sync, ${Math.abs(Math.round(u.off * 1000))} ms ${u.off > 0 ? "early" : "late"}${u.stale ? ", one bar behind on colour" : ""}.`);
     }
   }
