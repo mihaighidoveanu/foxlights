@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Foxlight live: the AI and the crowd</title>
+<style>
+  :root {
+    --bg: #17151f; --panel: #221f2d; --line: #34304a; --text: #ece9f5; --dim: #9d97b5;
+    --beat: #f7b389; --bar: #ff8a8a; --heard: #8ec5ff; --check: #d9d4ee; --good: #8fe3b0; --bad: #ff8f9c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 14px; padding: 16px 24px 8px; flex-wrap: wrap; }
+  h1 { font-size: 19px; margin: 0; font-weight: 650; }
+  select, button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+  .play { background: var(--beat); color: #221f2d; border: 0; border-radius: 999px; width: 44px; height: 44px; font-size: 17px; cursor: pointer; padding: 0; }
+  .play:disabled { opacity: .4; cursor: default; }
+  .time { font-variant-numeric: tabular-nums; color: var(--dim); }
+  .status { margin-left: auto; font-size: 13px; color: var(--dim); display: flex; gap: 14px; align-items: center; }
+  .led { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #555; margin-right: 6px; vertical-align: 0; }
+  .led.ok { background: var(--good); } .led.warn { background: #ffd27a; } .led.bad { background: var(--bad); }
+  #scrub { display: block; width: calc(100% - 48px); margin: 4px 24px 0; height: 54px; cursor: pointer; }
+  .hint { margin: 2px 24px 14px; color: var(--dim); font-size: 12px; }
+  main { display: grid; grid-template-columns: 290px 1fr; gap: 16px; padding: 0 24px 24px; align-items: start; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .trio { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 1300px) { .pair, .trio { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; min-width: 0; }
+  section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 2px; font-weight: 600; }
+  .what { color: var(--dim); font-size: 13px; margin: 0 0 12px; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); margin-left: 6px; vertical-align: 1px; text-transform: none; letter-spacing: 0; }
+
+  .phone { width: 190px; height: 360px; margin: 8px auto 6px; border-radius: 32px; border: 7px solid #0c0b10; background: #000; position: relative; overflow: hidden; box-shadow: 0 10px 40px #0008; }
+  #screen { position: absolute; inset: 0; }
+  .phone .cap { position: absolute; left: 0; right: 0; bottom: 16px; text-align: center; color: #fff; font-size: 12px; text-shadow: 0 1px 4px #000c; padding: 0 8px; }
+  .phone .notch { position: absolute; top: 8px; left: 50%; width: 58px; height: 15px; margin-left: -29px; background: #0c0b10; border-radius: 10px; }
+  .phone-note { text-align: center; color: var(--dim); font-size: 12px; min-height: 34px; }
+
+  .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-bottom: 12px; }
+  @media (max-width: 900px) { .controls { grid-template-columns: 1fr; } }
+  .ctl label { display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); }
+  .ctl label b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .ctl input[type=range] { width: 100%; accent-color: var(--beat); }
+  .ctl small { color: var(--dim); font-size: 11px; }
+  .patterns { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+  .patterns span { color: var(--dim); font-size: 13px; margin-right: 4px; }
+  .patterns button { cursor: pointer; font-size: 13px; }
+  .patterns button.on { background: var(--beat); color: #221f2d; border-color: var(--beat); }
+  #crowd { width: 100%; height: 430px; display: block; border-radius: 12px; background: #0b0a10; cursor: crosshair; }
+  .crowd-stats { display: flex; gap: 22px; flex-wrap: wrap; font-size: 12px; color: var(--dim); margin-top: 8px; }
+  .crowd-stats b { color: var(--text); }
+
+  .big { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+  .big small { font-size: 15px; font-weight: 500; color: var(--dim); margin-left: 6px; }
+  .stats { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 10px; }
+  .stat .label { color: var(--dim); font-size: 12px; }
+  .stat .val { font-size: 19px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .dots { display: flex; gap: 7px; padding-top: 6px; }
+  .dot { width: 24px; height: 24px; border-radius: 50%; background: #2e2a40; display: grid; place-items: center; font-size: 12px; color: var(--dim); }
+  .dot.on { background: var(--beat); color: #221f2d; } .dot.one.on { background: var(--bar); }
+  #lane { width: 100%; height: 140px; display: block; }
+  .key { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--dim); margin-top: 6px; }
+  .key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+  .mood-word { font-size: 24px; font-weight: 650; min-height: 34px; }
+  .swatches { display: flex; gap: 8px; margin: 10px 0; }
+  .sw { flex: 1; height: 54px; border-radius: 12px; background: #2e2a40; position: relative; transition: background .4s; }
+  .sw span { position: absolute; bottom: 4px; left: 8px; font-size: 11px; color: #000a; font-family: ui-monospace, monospace; }
+  .meter { margin: 7px 0; }
+  .meter .bar { height: 9px; border-radius: 6px; background: #2e2a40; overflow: hidden; margin-top: 3px; }
+  .meter .bar div { height: 100%; width: 0; border-radius: 6px; transition: width .5s; }
+  .meter .ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); }
+  .sub { font-size: 12px; color: var(--dim); margin: 12px 0 4px; text-transform: uppercase; letter-spacing: .06em; }
+  .feel { display: grid; grid-template-columns: 58px 1fr 34px; gap: 8px; align-items: center; font-size: 12px; margin: 3px 0; }
+  .feel .bar { height: 8px; background: #2e2a40; border-radius: 5px; overflow: hidden; }
+  .feel .bar div { height: 100%; background: var(--heard); width: 0; transition: width .5s; }
+  .feel .n { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  .card { border: 1px solid var(--line); border-radius: 14px; padding: 10px 6px; text-align: center; opacity: .35; transition: opacity .3s, border-color .3s; position: relative; }
+  .card .ico { font-size: 30px; } .card .nm { font-weight: 600; margin-top: 2px; font-size: 14px; }
+  .card .rank { position: absolute; top: 5px; right: 8px; font-size: 10px; color: var(--dim); }
+  .card.pick { opacity: 1; } .card.first { border-color: var(--beat); } .card.second { border-color: #6b6488; }
+  .reason { font-size: 15px; min-height: 22px; }
+  #log { font-size: 13px; max-height: 260px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+  #log li { padding: 4px 0; border-bottom: 1px solid #2c2840; display: flex; gap: 10px; }
+  #log b { font-weight: 600; min-width: 80px; } #log .t { color: var(--dim); font-variant-numeric: tabular-nums; min-width: 36px; }
+  .b-beat { color: var(--beat); } .b-mood { color: var(--heard); } .b-show { color: var(--good); } .b-warn { color: #ffd27a; }
+  .muted { color: var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Foxlight live</h1>
+  <select id="songs"><option>loading songs...</option></select>
+  <button class="play" id="play" disabled title="Play / pause (space)">&#9654;</button>
+  <span class="time" id="clock">0:00 / 0:00</span>
+  <div class="status">
+    <span><span class="led" id="ledConn"></span><span id="conn">connecting</span></span>
+    <span><span class="led" id="ledKeep"></span><span id="keep">AI idle</span></span>
+  </div>
+</header>
+<canvas id="scrub"></canvas>
+<div class="hint">The AI runs on this computer while the song plays, hearing only what has already played. Each prediction is used only from the moment it arrives, so every delay here is real. Click the song to jump; the AI then starts listening again from scratch, as it would if the band skipped ahead.</div>
+
+<main>
+  <div class="col">
+    <section>
+      <h2>One fan's phone</h2>
+      <p class="what">Click anyone in the crowd to see their screen.</p>
+      <div class="phone"><div id="screen"></div><div class="notch"></div><div class="cap" id="phoneCap">pick a song</div></div>
+      <div class="phone-note" id="phoneNote"></div>
+    </section>
+    <section>
+      <h2>Mood and colours <span class="tag" id="moodTag">on the laptop</span></h2>
+      <p class="what">How hard the music hits comes from measuring the sound; how it feels comes from a small AI on the laptop (CLAP).</p>
+      <div class="mood-word" id="moodWord"><span class="muted">waiting</span></div>
+      <div class="swatches"><div class="sw"></div><div class="sw"></div><div class="sw"></div></div>
+      <div id="meters"></div>
+      <div class="sub" id="feelHead">How it feels (CLAP AI)</div>
+      <div id="feels"></div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section>
+      <h2>The crowd</h2>
+      <p class="what">The predicted pattern played across the venue. Phones that aren't taking part stay dark; phones out of sync run a little early or late, the way a weak connection or a slow clock would make them.</p>
+      <div class="controls">
+        <div class="ctl"><label>People in the venue <b id="vUsers"></b></label><input type="range" id="users" min="0" max="100" value="55"><small>everyone standing in front of the stage</small></div>
+        <div class="ctl"><label>Taking part <b id="vInvolved"></b></label><input type="range" id="involved" min="0" max="100" value="70"><small>people who opened Foxlight and hold up their phone</small></div>
+        <div class="ctl"><label>In sync <b id="vSync"></b></label><input type="range" id="sync" min="0" max="100" value="85"><small>of those, phones that light up exactly together</small></div>
+      </div>
+      <div class="patterns" id="patterns"><span>Pattern:</span></div>
+      <canvas id="crowd"></canvas>
+      <div class="crowd-stats" id="crowdStats"></div>
+    </section>
+
+    <section>
+      <h2>Beat AI <span class="tag">Beat This! (small), on the laptop</span></h2>
+      <p class="what">Every second it listens again to the last 10 seconds and predicts where the next beats land.</p>
+      <div class="stats">
+        <div class="stat"><div class="big" id="bpm">--<small>BPM</small></div></div>
+        <div class="stat"><div class="label">Beat in the bar</div><div class="dots" id="dots"></div></div>
+        <div class="stat"><div class="label">First beat of the bar</div><div class="val" id="barKnown">-</div></div>
+        <div class="stat"><div class="label">Flashes on the real beat</div><div class="val" id="score">-</div></div>
+        <div class="stat"><div class="label">Time to think</div><div class="val" id="think">-</div></div>
+        <div class="stat"><div class="label">Answer arrives after the music</div><div class="val" id="delay">-</div></div>
+      </div>
+      <canvas id="lane"></canvas>
+      <div class="key">
+        <span><i style="background:var(--heard)"></i>Beats the AI just heard</span>
+        <span><i style="background:var(--beat)"></i>Beats it predicts (thick = first of the bar)</span>
+        <span><i style="background:var(--check)"></i>The check: the AI hearing the whole song at once</span>
+        <span><i style="background:var(--good)"></i>on time</span><span><i style="background:var(--bad)"></i>off</span>
+      </div>
+    </section>
+
+    <div class="pair">
+      <section>
+        <h2>Showpiece picks</h2>
+        <p class="what">The two showpieces the next vote would offer, chosen from the mood. "Vote winner" above plays the first one.</p>
+        <div class="cards" id="cards"></div>
+        <div class="reason muted" id="reason"></div>
+      </section>
+      <section>
+        <h2>As it happened</h2>
+        <p class="what">Each time a part changed its mind, newest first.</p>
+        <ul id="log"></ul>
+      </section>
+    </div>
+  </div>
+</main>
+<audio id="audio" preload="auto"></audio>
+
+<script>
+const $ = id => document.getElementById(id);
+const audio = $("audio");
+const fmt = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+const SHOW = { Fireworks: "\u{1F386}", Ocean: "\u{1F30A}", Lighters: "\u{1F525}" };
+const FEEL_NAMES = ["joyful", "epic", "dark", "calm", "tender"];
+const IDLE_PAL = ["#5b5470", "#6b6488", "#4c4766"];
+
+// ---------------------------------------------------------------- state
+let ws, wsOk = false, songName = null, overview = null;
+let history = [];          // readings in arrival order: {arrive (song s), ...reading}
+let reference = null;      // {beats, bars} from the whole-song check
+let events = [];
+let score = { ok: 0, n: 0, upTo: 0 };
+let pattern = "music";
+let selected = 0;
+
+function resetSong() { reference = null; events = []; afterJump(); }
+function afterJump() {   // the AI starts listening from scratch after a jump; keep the whole-song check
+  history = []; score = { ok: 0, n: 0, upTo: audio.currentTime || 0 };
+  renderLog(); setMood(null);
+}
+
+// ---------------------------------------------------------------- connection
+function connect() {
+  ws = new WebSocket(`ws://${location.hostname}:__WS_PORT__`);
+  ws.onopen = () => { wsOk = true; status(); if (songName) loadSong(songName); };
+  ws.onclose = () => { wsOk = false; status(); setTimeout(connect, 1000); };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === "loaded") { $("play").disabled = false; $("moodTag").textContent = m.clap ? "measurements + CLAP AI, on the laptop" : "measurements only (CLAP not loaded)"; }
+    else if (m.type === "reference") { reference = m; }
+    else if (m.type === "reading") onReading(m);
+  };
+}
+function send(o) { if (wsOk) ws.send(JSON.stringify(o)); }
+function sendPos() { send({ type: "pos", t: audio.currentTime, playing: !audio.paused && !audio.ended }); }
+setInterval(sendPos, 200);
+["play", "pause", "seeked", "ended"].forEach(e => audio.addEventListener(e, () => {
+  if (e === "seeked") { afterJump(); logEv("warn", `jumped to ${fmt(audio.currentTime)}: listening again from scratch`); }
+  sendPos(); $("play").innerHTML = audio.paused ? "&#9654;" : "&#10074;&#10074;";
+}));
+
+async function loadSong(name) {
+  songName = name; $("play").disabled = true; audio.pause(); resetSong();
+  const blob = await (await fetch(`/song/${encodeURIComponent(name)}`)).blob();
+  audio.src = URL.createObjectURL(blob);
+  send({ type: "load", song: name });
+  overview = null;
+  try {   // loudness outline for the scrubber
+    const ctx = new OfflineAudioContext(1, 2, 44100);
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+    const d = buf.getChannelData(0), n = 500, step = Math.floor(d.length / n), out = [];
+    for (let i = 0; i < n; i++) { let s = 0; for (let j = i * step; j < (i + 1) * step; j += 16) s += d[j] * d[j]; out.push(Math.sqrt(s / (step / 16))); }
+    const mx = Math.max(...out) || 1; overview = out.map(v => v / mx);
+  } catch (e) { overview = null; }
+}
+
+fetch("/songs").then(r => r.json()).then(list => {
+  $("songs").innerHTML = '<option value="">Pick a song...</option>' + list.map(s => `<option>${s.replace(/</g, "&lt;")}</option>`).join("");
+});
+$("songs").onchange = e => e.target.value && loadSong(e.target.value);
+$("play").onclick = () => audio.paused ? audio.play() : audio.pause();
+document.addEventListener("keydown", e => { if (e.code === "Space" && e.target.tagName !== "SELECT") { e.preventDefault(); if (!$("play").disabled) $("play").click(); } });
+$("scrub").onclick = e => { if (!audio.duration) return; const r = e.target.getBoundingClientRect(); audio.currentTime = (e.clientX - r.left) / r.width * audio.duration; };
+
+// ---------------------------------------------------------------- readings
+function onReading(m) {
+  m.arrive = audio.currentTime;
+  if (m.arrive < m.end - 0.5) return;           // from before a jump back
+  const prev = latest();
+  history.push(m);
+  if (history.length > 400) history.shift();
+  if (m.grid && (!prev || !prev.grid)) logEv("beat", `locked on: ${m.grid.bpm.toFixed(1)} BPM, ${m.grid.bpb} beats per bar`);
+  else if (m.grid && prev.grid && (Math.abs(m.grid.bpm - prev.grid.bpm) > 0.05 || Math.abs(m.grid.downbeat - prev.grid.downbeat) > 0.001))
+    logEv("beat", `changed its mind: ${m.grid.bpm.toFixed(1)} BPM`);
+  if (!prev || prev.mood.name !== m.mood.name) logEv("mood", `now "${m.mood.name}"`);
+  if (!prev || prev.mood.showpieces.join() !== m.mood.showpieces.join()) logEv("show", `would offer ${m.mood.showpieces.join(" vs ")}`);
+  if (m.totalMs > 900) logEv("warn", `took ${m.totalMs} ms to think: close to falling behind`);
+  setMood(m);
+}
+const latest = () => history[history.length - 1] || null;
+function gridAt(t) { for (let i = history.length - 1; i >= 0; i--) if (history[i].arrive <= t && history[i].grid) return history[i].grid; return null; }
+function readingAt(t) { for (let i = history.length - 1; i >= 0; i--) if (history[i].arrive <= t) return history[i]; return null; }
+const nearestOnGrid = (g, x) => { const p = 60 / g.bpm; return g.downbeat + Math.round((x - g.downbeat) / p) * p; };
+function nearestDist(arr, x) { let best = Infinity; for (const v of arr) { const d = Math.abs(v - x); if (d < best) best = d; else if (v > x) break; } return best; }
+
+function logEv(who, txt) { events.push({ t: audio.currentTime, who, txt }); renderLog(); }
+function renderLog() {
+  $("log").innerHTML = events.slice(-80).reverse().map(e => `<li><span class="t">${fmt(e.t)}</span><b class="b-${e.who}">${{ beat: "Beat AI", mood: "Mood", show: "Showpieces", warn: "Laptop" }[e.who]}</b><span>${e.txt}</span></li>`).join("") || '<li class="muted">Nothing yet. Pick a song and press play.</li>';
+}
+
+// ---------------------------------------------------------------- mood panel
+const METERS = [["loudness", "quiet", "loudness", "loud", "#6b6488,#d9d4ee"], ["intensity", "gentle", "intensity", "busy and punchy", "#6b6488,#f7b389"],
+  ["brightness", "dark", "brightness", "bright", "#7d6bb3,#ffe08a"], ["energy", "calm", "overall energy", "intense", "#8ec5ff,#ff8a8a"]];
+$("meters").innerHTML = METERS.map(([k, a, n, b, g]) => `<div class="meter"><div class="ends"><span>${a}</span><span>${n}</span><span>${b}</span></div><div class="bar"><div id="m-${k}" style="background:linear-gradient(90deg,${g})"></div></div></div>`).join("");
+$("feels").innerHTML = FEEL_NAMES.map(k => `<div class="feel"><span>${k}</span><div class="bar"><div id="f-${k}"></div></div><span class="n" id="fn-${k}"></span></div>`).join("");
+$("cards").innerHTML = Object.entries(SHOW).map(([k, ico]) => `<div class="card" data-k="${k}"><div class="rank"></div><div class="ico">${ico}</div><div class="nm">${k}</div></div>`).join("");
+$("dots").innerHTML = [0, 1, 2, 3].map(i => `<div class="dot${i ? "" : " one"}">${i + 1}</div>`).join("");
+
+function setMood(r) {
+  const m = r && r.mood;
+  $("moodWord").innerHTML = m ? m.name.charAt(0).toUpperCase() + m.name.slice(1) : '<span class="muted">waiting for the first reading</span>';
+  document.querySelectorAll(".sw").forEach((s, i) => { const c = m ? m.palette[i] : null; s.style.background = c || "#2e2a40"; s.innerHTML = c ? `<span>${c}</span>` : ""; });
+  METERS.forEach(([k]) => $("m-" + k).style.width = `${m ? m[k] * 100 : 0}%`);
+  const f = m && m.feelings && Object.keys(m.feelings).length ? m.feelings : null;
+  $("feelHead").textContent = f ? "How it feels (CLAP AI, smoothed over its last 3 listens)" : "How it feels (CLAP AI not running)";
+  FEEL_NAMES.forEach(k => { $("f-" + k).style.width = `${f ? f[k] * 100 : 0}%`; $("fn-" + k).textContent = f ? `${Math.round(f[k] * 100)}%` : ""; });
+  document.querySelectorAll(".card").forEach(c => {
+    const i = m ? m.showpieces.indexOf(c.dataset.k) : -1;
+    c.classList.toggle("pick", i >= 0); c.classList.toggle("first", i === 0); c.classList.toggle("second", i === 1);
+    c.querySelector(".rank").textContent = i === 0 ? "first" : i === 1 ? "second" : "";
+  });
+  $("reason").textContent = m ? m.reason : "";
+  if (r) {
+    $("think").textContent = `${r.totalMs} ms`;
+    $("think").title = `beat AI ${r.beatMs} ms` + (r.clapMs != null ? `, CLAP ${r.clapMs} ms` : "");
+    $("delay").textContent = `${Math.max(0, Math.round((r.arrive - r.end) * 1000))} ms`;
+  } else { $("think").textContent = $("delay").textContent = "-"; }
+}
+
+// ---------------------------------------------------------------- crowd model
+let crowd = [];
+const usersFromSlider = v => Math.round(10 * Math.pow(500, v / 100));    // 10 .. 5000, log scale
+function rand(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function gauss(r) { return Math.sqrt(-2 * Math.log(r() || 1e-9)) * Math.cos(2 * Math.PI * r()); }
+function buildCrowd() {
+  const n = usersFromSlider(+$("users").value), inv = +$("involved").value / 100, syn = +$("sync").value / 100;
+  $("vUsers").textContent = n.toLocaleString(); $("vInvolved").textContent = `${Math.round(inv * 100)}%`; $("vSync").textContent = `${Math.round(syn * 100)}%`;
+  const r = rand(42);
+  crowd = [];
+  for (let i = 0; i < n; i++) {
+    // denser near the stage, a little spread toward the back
+    const y = Math.pow(r(), 0.85), x = 0.5 + (r() - 0.5) * (0.62 + 0.36 * y);
+    const a = r(), b = r();
+    const involved = i === 0 ? true : a < inv;
+    const inSync = b < syn;
+    // out of sync: clock off by a random amount (most within a quarter second), sometimes a beat behind on colour
+    const off = inSync ? 0 : Math.max(-0.6, Math.min(0.6, gauss(r) * 0.18));
+    crowd.push({ x, y, involved, inSync, off, seed: Math.floor(r() * 1e9), stale: !inSync && r() < 0.25 });
+  }
+  if (selected >= crowd.length) selected = 0;
+}
+["users", "involved", "sync"].forEach(id => $(id).addEventListener("input", buildCrowd));
+buildCrowd();
+
+const PATTERNS = [["music", "Music decides"], ["winner", "Vote winner"], ["Fireworks", SHOW.Fireworks + " Fireworks"], ["Ocean", SHOW.Ocean + " Ocean"], ["Lighters", SHOW.Lighters + " Lighters"]];
+$("patterns").insertAdjacentHTML("beforeend", PATTERNS.map(([k, n]) => `<button data-p="${k}" class="${k === pattern ? "on" : ""}">${n}</button>`).join(""));
+$("patterns").onclick = e => { const p = e.target.dataset && e.target.dataset.p; if (!p) return; pattern = p; document.querySelectorAll("#patterns button").forEach(b => b.classList.toggle("on", b.dataset.p === p)); };
+
+// colours
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f);
+const css = (c, l) => `rgb(${c.map(v => Math.round(Math.max(0, Math.min(255, v * l)))).join(",")})`;
+function hash01(n) { let t = (n * 2654435761) >>> 0; t ^= t >>> 16; t = Math.imul(t, 0x45d9f3b); t ^= t >>> 16; return (t >>> 0) / 4294967296; }
+
+// what one phone shows at its own clock time t
+function phoneColour(u, t, g, mood, which) {
+  const pal = (mood ? mood.palette : IDLE_PAL).map(hex), energy = mood ? mood.energy : 0.3;
+  if (!g) return [pal[1], 0.4];
+  const p = 60 / g.bpm, barLen = p * g.bpb;
+  const k = Math.floor((t - g.downbeat) / p), ph = (t - g.downbeat) / p - k;
+  const inBar = ((k % g.bpb) + g.bpb) % g.bpb, bar = Math.floor(k / g.bpb) - (u.stale ? 1 : 0);
+  const sinceBar = (t - g.downbeat) - Math.floor((t - g.downbeat) / barLen) * barLen;
+  if (which === "music") {          // everyday: a colour per bar, a flash on every beat, a bigger one on the 1
+    const c = pal[((bar % 3) + 3) % 3];
+    const flash = Math.exp(-ph * 4) * (inBar === 0 ? 0.85 : 0.5) * (0.55 + 0.45 * energy);
+    return [c, 0.5 + flash * 0.75];
+  }
+  if (which === "Ocean") {          // waves rolling from the stage to the back, one every two bars
+    const s = 0.5 + 0.5 * Math.sin(2 * Math.PI * (u.y * 1.4 + u.x * 0.3 - (t - g.downbeat) / (2 * barLen)));
+    return [mix(pal[0], pal[1], s), 0.2 + 0.9 * s * s];
+  }
+  if (which === "Lighters") {       // warm flames swaying slowly side to side, each one flickering
+    const warm = mix(pal[1], [255, 170, 80], 0.55);
+    const sway = 0.5 + 0.5 * Math.sin(2 * Math.PI * ((t - g.downbeat) / (2 * barLen) + u.x * 1.2));
+    const flick = 0.12 * Math.sin(t * 23 + u.seed % 100) * Math.sin(t * 7.3 + (u.seed % 37));
+    return [warm, 0.3 + 0.5 * sway + flick];
+  }
+  if (which === "Fireworks") {      // a burst on every bar's 1 (and on beat 3 when it's intense), rings spreading out
+    let best = 0, col = pal[2];
+    const bursts = energy > 0.6 ? 2 : 1;
+    const barIdx = Math.floor((t - g.downbeat) / barLen);
+    for (let b = barIdx - 1; b <= barIdx; b++) for (let j = 0; j < bursts; j++) {
+      const bt = g.downbeat + b * barLen + j * barLen / 2, age = t - bt;
+      if (age < 0 || age > barLen * 1.2) continue;
+      const id = b * 7 + j, cx = 0.15 + 0.7 * hash01(id), cy = 0.15 + 0.7 * hash01(id + 991);
+      const d = Math.hypot(u.x - cx, (u.y - cy) * 0.8), r = age * 0.55;
+      const v = Math.exp(-Math.abs(d - r) / 0.035) * Math.max(0, 1 - age / (barLen * 1.2)) + (d < 0.05 && age < 0.15 ? 1 : 0);
+      if (v > best) { best = v; col = pal[((id % 3) + 3) % 3]; }
+    }
+    return [mix(col, [255, 255, 255], Math.min(0.5, best * 0.4)), 0.06 + best];
+  }
+  return [pal[1], 0.3];
+}
+
+// ---------------------------------------------------------------- drawing
+function fit(c) { const r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
+  const x = c.getContext("2d"); x.setTransform(dpr, 0, 0, dpr, 0, 0); return [x, r.width, r.height]; }
+
+let crowdBox = null;
+function drawCrowd(t, g, mood, which) {
+  const [x, w, h] = fit($("crowd"));
+  x.fillStyle = "#0b0a10"; x.fillRect(0, 0, w, h);
+  // stage
+  const sw = w * 0.5, sx = (w - sw) / 2;
+  x.fillStyle = "#2a2638"; x.fillRect(sx, 8, sw, 26);
+  x.fillStyle = "#9d97b5"; x.font = "12px system-ui"; x.textAlign = "center"; x.fillText("STAGE", w / 2, 26); x.textAlign = "left";
+  const top = 48, bottom = h - 10, left = 10, right = w - 10;
+  crowdBox = { top, bottom, left, right };
+  const n = crowd.length, area = (right - left) * (bottom - top) * 0.8;
+  const size = Math.max(1.5, Math.min(9, Math.sqrt(area / Math.max(1, n)) * 0.62));
+  let lit = 0, off = 0; const offs = [];
+  for (let i = 0; i < n; i++) {
+    const u = crowd[i], px = left + u.x * (right - left), py = top + u.y * (bottom - top);
+    if (!u.involved) { x.fillStyle = "#1c1a24"; x.fillRect(px - size / 2, py - size / 2, size, size); continue; }
+    lit++; if (!u.inSync) { off++; if (offs.length < 400) offs.push(Math.abs(u.off)); }
+    const [c, l] = phoneColour(u, t + u.off, g, mood, which);
+    x.fillStyle = css(c, Math.min(1.25, l)); x.fillRect(px - size / 2, py - size / 2, size, size);
+  }
+  offs.sort((a, b) => a - b); const offTyp = offs.length ? Math.round(offs[offs.length >> 1] * 1000) : 0;
+  const s = crowd[selected];
+  if (s) { const px = left + s.x * (right - left), py = top + s.y * (bottom - top);
+    x.strokeStyle = "#fff"; x.lineWidth = 2; x.beginPath(); x.arc(px, py, size / 2 + 6, 0, Math.PI * 2); x.stroke();
+    x.fillStyle = "#fff"; x.font = "11px system-ui"; x.fillText(selected === 0 ? "you" : `fan #${selected}`, px + size / 2 + 9, py + 4); }
+  $("crowdStats").innerHTML = `<span><b>${lit.toLocaleString()}</b> phones lit</span><span><b>${(n - lit).toLocaleString()}</b> not taking part</span><span><b>${off.toLocaleString()}</b> out of sync${offTyp ? ` (typically ${offTyp} ms off)` : ""}</span><span>Pattern now: <b>${which === "music" ? "music decides" : which}</b></span>`;
+}
+$("crowd").onclick = e => {
+  if (!crowdBox) return; const r = e.target.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  let best = -1, bd = Infinity;
+  crowd.forEach((u, i) => { const d = Math.hypot(crowdBox.left + u.x * (crowdBox.right - crowdBox.left) - mx, crowdBox.top + u.y * (crowdBox.bottom - crowdBox.top) - my); if (d < bd) { bd = d; best = i; } });
+  if (best >= 0) selected = best;
+};
+
+function drawScrub(t) {
+  const [x, w, h] = fit($("scrub")); x.clearRect(0, 0, w, h);
+  const dur = audio.duration || 1;
+  if (overview) { const bw = w / overview.length;
+    overview.forEach((v, i) => { x.fillStyle = (i + 0.5) / overview.length * dur <= t ? "#6f6593" : "#3a354f"; const bh = Math.max(2, v * (h - 20)); x.fillRect(i * bw, (h - 20 - bh) / 2 + 4, Math.max(1, bw - 0.6), bh); }); }
+  else { x.fillStyle = "#3a354f"; x.fillRect(0, h / 2 - 3, w, 6); x.fillStyle = "#6f6593"; x.fillRect(0, h / 2 - 3, t / dur * w, 6); }
+  // colours actually shown, along the way
+  for (let i = 0; i < history.length; i++) { const a = history[i].arrive, b = i + 1 < history.length ? history[i + 1].arrive : t;
+    x.fillStyle = history[i].mood.palette[1]; x.fillRect(a / dur * w, h - 10, Math.max(1, (b - a) / dur * w + 0.5), 7); }
+  x.fillStyle = "#fff"; x.fillRect(t / dur * w - 1, 0, 2, h);
+}
+
+function drawLane(t) {
+  const [x, w, h] = fit($("lane")); x.clearRect(0, 0, w, h);
+  const t0 = t - 4, t1 = t + 3, X = v => (v - t0) / (t1 - t0) * w;
+  const rows = { heard: 26, pred: 70, check: 112 };
+  x.fillStyle = "#ffffff08"; x.fillRect(X(t), 0, w - X(t), h);
+  x.font = "11px system-ui"; x.fillStyle = "#9d97b5";
+  x.fillText("heard", 4, rows.heard - 13); x.fillText("predicted", 4, rows.pred - 13); x.fillText("check", 4, rows.check - 13);
+  x.fillText("past", 4, h - 2); x.fillText("future", w - 38, h - 2);
+  const r = readingAt(t);
+  if (r) {
+    x.fillStyle = "#8ec5ff22"; x.fillRect(X(r.end - 10), rows.heard - 10, X(r.end) - X(r.end - 10), 20);
+    const bars = new Set(r.heardBars.map(v => v.toFixed(3)));
+    x.fillStyle = "#8ec5ff";
+    for (const b of r.heard) if (b >= t0) { const th = bars.has(b.toFixed(3)) ? 4 : 2; x.fillRect(X(b) - th / 2, rows.heard - 9, th, 18); }
+  }
+  const g = gridAt(t);
+  if (g) {
+    const p = 60 / g.bpm;
+    for (let k = Math.ceil((t0 - g.downbeat) / p); g.downbeat + k * p <= t1; k++) {
+      let b = g.downbeat + k * p, gg = g;
+      if (b < t) { gg = gridAt(b); if (!gg) continue; b = nearestOnGrid(gg, b); }
+      const kk = Math.round((b - gg.downbeat) / (60 / gg.bpm)), one = ((kk % gg.bpb) + gg.bpb) % gg.bpb === 0;
+      let col = "#f7b389";
+      if (b < t && reference) col = nearestDist(reference.beats, b) < 0.05 ? "#8fe3b0" : "#ff8f9c";
+      const th = one ? 5 : 2.5; x.fillStyle = col; x.fillRect(X(b) - th / 2, rows.pred - (one ? 13 : 9), th, one ? 26 : 18);
+    }
+  }
+  if (reference) { const bs = new Set(reference.bars.map(v => v.toFixed(3))); x.fillStyle = "#d9d4ee";
+    for (const b of reference.beats) if (b >= t0 && b <= t1) { const th = bs.has(b.toFixed(3)) ? 4 : 2; x.fillRect(X(b) - th / 2, rows.check - 9, th, 18); } }
+  else { x.fillStyle = "#9d97b5"; x.fillText("the check is being worked out...", 70, rows.check + 4); }
+  x.fillStyle = "#fff"; x.fillRect(X(t) - 1, 6, 2, h - 18); x.fillText("now", X(t) + 4, h - 2);
+}
+
+function updateScore(t) {
+  if (!reference) return;
+  if (t < score.upTo) { score.upTo = t; return; }
+  for (const b of reference.beats) {
+    if (b <= score.upTo) continue; if (b > t) break;
+    const g = gridAt(b); if (!g) continue;
+    score.n++; if (Math.abs(nearestOnGrid(g, b) - b) < 0.05) score.ok++;
+  }
+  score.upTo = t;
+}
+
+function status() {
+  $("ledConn").className = "led " + (wsOk ? "ok" : "bad"); $("conn").textContent = wsOk ? "laptop AI connected" : "AI not reachable: is tools/live.py running?";
+  const r = latest(), playing = !audio.paused;
+  if (!r || !playing) { $("ledKeep").className = "led"; $("keep").textContent = playing ? "AI listening..." : "AI idle"; return; }
+  const late = audio.currentTime - r.arrive;
+  const ok = r.totalMs < 700 && late < 2.2;
+  $("ledKeep").className = "led " + (ok ? "ok" : r.totalMs < 1000 && late < 3 ? "warn" : "bad");
+  $("keep").textContent = ok ? "AI keeping up" : late >= 2.2 ? `no new reading for ${late.toFixed(1)} s` : "AI is slow";
+}
+
+// ---------------------------------------------------------------- main loop
+function frame() {
+  const t = audio.currentTime || 0;
+  $("clock").textContent = `${fmt(t)} / ${fmt(audio.duration || 0)}`;
+  const r = readingAt(t), g = gridAt(t), mood = r ? r.mood : null;
+  const which = pattern === "winner" ? (mood ? mood.showpieces[0] : "music") : pattern;
+  updateScore(t);
+  drawScrub(t); drawLane(t); drawCrowd(t, g, mood, which); status();
+
+  // beat panel
+  const dots = [...document.querySelectorAll(".dot")];
+  if (g) {
+    $("bpm").innerHTML = `${g.bpm.toFixed(1)}<small>BPM</small>`;
+    const p = 60 / g.bpm, k = Math.floor((t - g.downbeat) / p), inBar = ((k % g.bpb) + g.bpb) % g.bpb;
+    dots.forEach((d, i) => d.classList.toggle("on", i === inBar));
+    $("barKnown").textContent = g.barKnown ? "heard" : "guessed";
+  } else { $("bpm").innerHTML = "--<small>BPM</small>"; dots.forEach(d => d.classList.remove("on")); $("barKnown").textContent = audio.paused ? "-" : "listening..."; }
+  $("score").textContent = score.n ? `${Math.round(score.ok / score.n * 100)}%` : "-";
+
+  // the selected fan's phone
+  const u = crowd[selected];
+  if (u) {
+    const who = selected === 0 ? "You" : `Fan #${selected}`;
+    if (!u.involved) { $("screen").style.background = "#111"; $("phoneCap").textContent = "not taking part"; $("phoneNote").textContent = `${who}: phone in the pocket.`; }
+    else {
+      const [c, l] = phoneColour(u, t + u.off, g, mood, which);
+      $("screen").style.background = css(c, Math.min(1.25, l));
+      $("phoneCap").textContent = !songName ? "pick a song" : mood ? `${which === "music" ? "music decides" : SHOW[which] + " " + which}` : (audio.paused ? "press play" : "listening...");
+      $("phoneNote").textContent = `${who}: ` + (u.inSync ? "in sync with everyone." : `out of sync, ${Math.abs(Math.round(u.off * 1000))} ms ${u.off > 0 ? "early" : "late"}${u.stale ? ", one bar behind on colour" : ""}.`);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+renderLog(); setMood(null); connect(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

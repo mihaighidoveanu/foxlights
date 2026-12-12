@@ -45,7 +45,15 @@ It connects to the backend's stage socket (`/ws?role=stage&key=STAGE_KEY`), sync
 
 Steady songs, which is what bands and DJs play at a concert, track well. Music with free tempo, or that keeps speeding up, does not; the operator's tap tempo covers those. Picking the bar's "1" agrees with the reference 58 to 76% of the time on the pop and jazz songs; the small and large models also disagree with each other on that, so this is the part to watch.
 
-## See what it predicts while a song plays
+## Live: watch the AI and the crowd while a song plays
+
+```sh
+.venv/bin/python tools/live.py          # opens http://localhost:8765, songs from <repo>/visualiser/
+```
+
+Pick a song and press play. The browser plays it; once a second this computer runs the same beat AI and mood code as the live laptop on the music heard so far, and the page uses each answer only from the moment it arrives, so the delays you see are real. It shows one fan's phone (click anyone in the crowd), and the whole crowd with sliders for how many people are there, how many take part, and how many are exactly in sync (the rest run a little early or late). The pattern buttons play the music's everyday pattern, the vote winner, or a chosen showpiece across the crowd. `--songs DIR` uses another folder; `--no-feeling` skips the CLAP mood AI.
+
+## See what it predicts while a song plays (saved pages)
 
 ```sh
 .venv/bin/python tools/visualise.py song.mp3      # writes song.foxlight.html next to the song
