@@ -1873,3 +1873,13 @@ p {
 .quick-menu .vmap-cell { padding: 0; border: 0; background: var(--c); }
 .quick-menu .vmap-area.on { border-color: var(--color-mint); background: rgba(124, 245, 196, 0.12); }
 .quick-menu .menu-skip { background: transparent; }
+
+.vmap-zones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.vmap-zone { min-height: 64px; border: 2px solid transparent; border-radius: 12px; padding: 6px; background: var(--c); color: #1e1b2e; font-size: 14px; font-weight: 800; line-height: 1.2; opacity: 0.85; transition: opacity 160ms ease, transform 160ms ease; }
+.vmap-zone.dim { opacity: 0.3; }
+.vmap-zone.on { opacity: 1; border-color: #f5f0ff; box-shadow: 0 0 16px var(--c); }
+.vmap-zone.empty { background: rgba(245, 240, 255, 0.05); opacity: 1; }
+.vmap.compact .vmap-zone { min-height: 48px; font-size: 12px; }
+.quick-menu .vmap-zone { width: auto; min-height: 48px; margin: 0; padding: 4px; border: 2px solid transparent; background: var(--c); color: #1e1b2e; font-size: 12px; }
+.quick-menu .vmap-zone.on { border-color: #f5f0ff; }
+.quick-menu .vmap-zone:hover { background: var(--c); border-color: rgba(245, 240, 255, 0.6); }

@@ -30,6 +30,13 @@ export type LocateResult =
   | { kind: "outside" }
   | { kind: "error"; message: string };
 
+// the 3 x 3 zones fans see (FL ... BR), coloured as on the organizer's Venues tab
+const ZONE_COLORS: Record<string, string> = {
+  FL: "#ff7ac6", FC: "#7cf5c4", FR: "#6fd3ff",
+  ML: "#b9a7ff", MC: "#ffe66d", MR: "#8ef0ff",
+  BL: "#ffb38a", BC: "#a3e635", BR: "#ff8f9c",
+};
+const ZONE = /^[FMB][LCR]$/;
 const COLORS = ["#7cf5c4", "#ff7ac6", "#6fd3ff", "#ffe66d", "#ffb38a", "#b9a7ff", "#a3e635", "#ff8f9c", "#8ef0ff", "#f0abfc"];
 const M_PER_DEG = 111_320;
 const TOO_ROUGH_M = 120; // a fix rougher than this can't place anyone in an area
@@ -50,7 +57,7 @@ function readVenue(body: unknown): Venue {
     if (!isRecord(a) || typeof a.id !== "string" || typeof a.name !== "string" || !isRecord(a.map) || !num(a.map.x) || !num(a.map.y)) return [];
     const outline = Array.isArray(a.outline) && a.outline.length >= 3 && a.outline.every((p) => isRecord(p) && num(p.lat) && num(p.lng))
       ? (a.outline as { lat: number; lng: number }[]) : null;
-    return [{ id: a.id, name: a.name, landmark: typeof a.landmark === "string" ? a.landmark : "", outline, map: { x: a.map.x, y: a.map.y }, color: COLORS[i % COLORS.length] }];
+    return [{ id: a.id, name: a.name, landmark: typeof a.landmark === "string" ? a.landmark : "", outline, map: { x: a.map.x, y: a.map.y }, color: ZONE_COLORS[a.id] ?? COLORS[i % COLORS.length] }];
   });
   const v = isRecord(body.venue) ? body.venue : {};
   const p = isRecord(v.place) ? v.place : null;
@@ -134,24 +141,26 @@ export function locateFan(venue: Venue): Promise<LocateResult> {
   });
 }
 
-/** The venue map fans tap: stage on top, squares coloured by area, and the areas listed with landmarks. */
+/**
+ * The map fans tap: always the 3 x 3 zones, stage on top, whatever the venue's real grid is.
+ * Zones the venue doesn't have are left blank. (Older hand-drawn areas are just listed.)
+ */
 export function venueMapHtml(venue: Venue, selected: string | null, opts: { compact?: boolean } = {}) {
   const byId = new Map(venue.areas.map((a) => [a.id, a]));
-  const grid = venue.cells.some((row) => row.some(Boolean))
-    ? `<div class="vmap-stage"><span>STAGE</span></div>
-       <div class="vmap-grid" style="grid-template-columns:repeat(${venue.cols},1fr)">
-         ${venue.cells.map((row) => row.map((id) => {
-           const a = id ? byId.get(id) : undefined;
-           return a
-             ? `<button type="button" tabindex="-1" aria-hidden="true" class="vmap-cell${a.id === selected ? " on" : ""}${selected && a.id !== selected ? " dim" : ""}" data-area="${esc(a.id)}" style="--c:${a.color}" aria-label="${esc(a.name)}"></button>`
-             : `<span class="vmap-cell empty" aria-hidden="true"></span>`;
-         }).join("")).join("")}
-       </div>` : "";
+  if (venue.areas.length && venue.areas.every((a) => ZONE.test(a.id))) {
+    const cells = ["F", "M", "B"].flatMap((r) => ["L", "C", "R"].map((c) => {
+      const a = byId.get(r + c);
+      return a
+        ? `<button type="button" class="vmap-zone${a.id === selected ? " on" : ""}${selected && a.id !== selected ? " dim" : ""}" data-area="${esc(a.id)}" style="--c:${a.color}" aria-pressed="${a.id === selected}">${esc(a.name)}</button>`
+        : `<span class="vmap-zone empty" aria-hidden="true"></span>`;
+    })).join("");
+    return `<div class="vmap${opts.compact ? " compact" : ""}"><div class="vmap-stage"><span>STAGE</span></div><div class="vmap-zones">${cells}</div></div>`;
+  }
   const list = venue.areas.map((a) => `
     <button type="button" class="vmap-area${a.id === selected ? " on" : ""}" data-area="${esc(a.id)}" aria-pressed="${a.id === selected}">
       <i style="background:${a.color}"></i><span><b>${esc(a.name)}</b>${a.landmark && !opts.compact ? `<small>${esc(a.landmark)}</small>` : ""}</span>
     </button>`).join("");
-  return `<div class="vmap${opts.compact ? " compact" : ""}${grid && venue.areas.length > 4 ? " many" : ""}">${grid}<div class="vmap-list">${list}</div></div>`;
+  return `<div class="vmap${opts.compact ? " compact" : ""}"><div class="vmap-list">${list}</div></div>`;
 }
 
 export function bindVenueMap(root: ParentNode, onPick: (areaId: string) => void) {
