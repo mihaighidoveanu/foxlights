@@ -162,7 +162,7 @@
     <section>
       <h2>The crowd <span class="tag">live</span></h2>
       <p class="what">Every phone connected to the show right now, where its fan said they stand, lit the way the show tells it to light.</p>
-      <div class="warnbox" id="calmWarn">Calm mode is on, so phones glow softly and don't follow the beat. <button class="btn" id="calmOff">Turn calm mode off</button></div>
+      <div class="warnbox" id="calmWarn">Calm mode is on: phones still follow the beat, as a gentle fade at most once a second and at less than half brightness. <button class="btn" id="calmOff">Turn calm mode off</button></div>
       <div class="warnbox" id="manualWarn">The tempo was set by hand on the stage screen, so the AI's beat is not reaching the phones. <button class="btn" id="follow2">Follow the music again</button></div>
       <div class="tabs"><button class="on" data-tab="tabVote">Vote</button><button data-tab="tabRoom">Room</button></div>
       <div class="tab on" id="tabVote">
@@ -446,7 +446,13 @@ function phoneLook(client, now) {
   if (!sel) return calmOn ? { color: calmColor, i: calmI, what: "calm glow" } : { color: beatColor, i: pulse(1, 2, 1), what: "pulsing on the beat" };
   if (sel.fx === "calm") return { color: calmColor, i: calmI, what: String(sel.id).startsWith("calm-source") ? "calm glow (no music heard)" : "calm glow" };
   if (sel.fx === "gradient") return { color: (sel.p.colors || ["#000000"])[0], i: 1, what: "gradient" };
-  if (sel.fx === "beat") { const c = sel.p.color || beatColor; return { color: c, i: (calmOn ? 0.4 : 1) * (0.5 - 0.5 * Math.cos(Math.max(0, now - sel.at) / Math.max(1, sel.dur) * Math.PI * 2)), what: sel.p.color && !operatorColor && sel.p.color.toLowerCase() !== "#ffffff" ? "pulsing in the mood colours" : "pulsing on the beat" }; }
+  if (sel.fx === "beat") {
+    const c = operatorColor || sel.p.color || beatColor;
+    const mood = sel.p.color && !operatorColor && sel.p.color.toLowerCase() !== "#ffffff";
+    const what = `${calmOn ? "fading gently" : "pulsing"} ${mood ? "in the mood colours" : "on the beat"}`;
+    if (calmOn && !calmBeat(sel.at)) return { color: c, i: 0, what };   // as the fan app: in calm, only about one beat a second fades
+    return { color: c, i: (calmOn ? 0.4 : 1) * (0.5 - 0.5 * Math.cos(Math.max(0, now - sel.at) / Math.max(1, sel.dur) * Math.PI * 2)), what };
+  }
   if (SHOW_OF[sel.fx]) {
     const s = sel.p.speed, beats = s === undefined ? 1 : s >= 0.6 ? 1 : s >= 0.3 ? 2 : 4;
     return { color: operatorColor || sel.p.color || "#FFFFFF", i: pulse(beats, calmOn ? 1 : 2, calmOn ? 0.4 : 1), what: `${SHOW[SHOW_OF[sel.fx]]} ${SHOW_OF[sel.fx]} (crowd's choice)` };
@@ -457,6 +463,12 @@ function phoneLook(client, now) {
   }
   if (sel.fx === "glow") return { color: sel.p.color || "#000000", i: 1, what: "glowing for its area's vote" };
   return { color: sel.p.color || "#000000", i: 1, what: sel.fx };
+}
+// the fan app's rule for which beats fade in calm mode (about one a second)
+function calmBeat(at) {
+  const t = tempos.filter(s => s.b0 <= at).at(-1) || tempos[0]; if (!t) return true;
+  const beat = 60000 / t.bpm, stride = beat < 500 - 1e-6 ? 2 : 1, calmStride = stride * Math.ceil(Math.ceil(t.bpm / 60) / stride);
+  return Math.round((at - t.b0) / beat) % calmStride === 0;
 }
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const scaled = (h, i) => `rgb(${hex(h).map(v => Math.round(v * Math.max(0, Math.min(1, i)))).join(",")})`;
@@ -477,7 +489,7 @@ function renderRoom(now) {
   const byArea = {}; for (const c of clients.values()) byArea[c.area || "no area"] = (byArea[c.area || "no area"] || 0) + 1;
   $("areas").textContent = Object.entries(byArea).map(([a, n]) => `${a}: ${n}`).join(", ") || "-";
   $("tempoSource").textContent = !roomSeen ? "-" : manualTempo ? "set by hand on the stage screen" : "the music (this AI)";
-  $("calmState").textContent = !roomSeen ? "-" : calm ? "on: phones glow softly" : "off: phones follow the beat";
+  $("calmState").textContent = !roomSeen ? "-" : calm ? "on: a gentle fade on the beat, at most once a second" : "off: a full fade on every beat (up to twice a second)";
   $("calmToggle").textContent = calm ? "Turn calm mode off" : "Turn calm mode on";
   $("linkState").textContent = show.connected ? `connected${show.rtt != null ? `, ${Math.round(show.rtt)} ms round trip` : ""}` : (show.problem || "not connected");
   $("follow").disabled = !show.connected || !manualTempo;
