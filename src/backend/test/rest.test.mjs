@@ -105,3 +105,17 @@ test("unknown API routes get a JSON 404", async () => {
   assert.equal(res.status, 404);
   assert.equal(typeof (await res.json()).error, "string");
 });
+
+test("POST /api/stage/analysis: the beat laptop moves the beat; needs the stage key; bad input is a 400", async () => {
+  assert.equal((await call("POST", "/api/stage/analysis", { bpm: 126, downbeatAt: 0 })).status, 401);
+  const now = srv.room.roomNow();
+  const res = await call("POST", "/api/stage/analysis", { bpm: 126, downbeatAt: now, mood: { energy: 0.7, brightness: 0.4 } }, stage);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.tempo.bpm, 126);
+  assert.deepEqual(body.music.mood, { energy: 0.7, brightness: 0.4 });
+  assert.equal(srv.room.tempoAt(now + 10_000).bpm, 126);
+  for (const bad of [{ bpm: "fast", downbeatAt: now }, { bpm: 126 }, { bpm: 126, downbeatAt: now, section: "chorus" }, { mood: { energy: "high" } }]) {
+    assert.equal((await call("POST", "/api/stage/analysis", bad, stage)).status, 400, JSON.stringify(bad));
+  }
+});

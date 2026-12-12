@@ -303,6 +303,31 @@ paths:
                   tempo: { oneOf: [{ $ref: "#/components/schemas/Tempo" }, { type: "null" }] }
         "401": { $ref: "#/components/responses/Error" }
 
+  /api/stage/analysis:
+    post:
+      tags: [Operator]
+      summary: The beat laptop's analysis of the live music
+      description: Sent by the beat laptop about once a bar (it may use the stage socket's `analysis` message instead). `bpm` and `downbeatAt` move the beat onto the music, starting on one of its bar lines at least 1.5 s ahead; small differences are ignored. All fields are optional, but `bpm` and `downbeatAt` come together.
+      security: [{ stageKey: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bpm: { type: number, description: Tempo the laptop hears }
+                downbeatAt: { type: number, description: Room time (ms) of one of the music's bar lines }
+                mood: { type: object, properties: { energy: { type: number, minimum: 0, maximum: 1 }, brightness: { type: number, minimum: 0, maximum: 1 } } }
+                section: { type: string, enum: [intro, groove, buildup, drop, breakdown] }
+                nextBreakdownAt: { type: number, description: Predicted room time of the next breakdown }
+                picks: { type: array, maxItems: 3, items: { type: object }, description: The AI's showpiece picks }
+      responses:
+        "200":
+          description: The beat after the change, and what the show knows about the music
+          content: { application/json: { schema: { type: object, properties: { tempo: { $ref: "#/components/schemas/Tempo" }, music: { type: object } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
   /api/organizer/venue:
     put:
       tags: [Organizer]

@@ -84,3 +84,20 @@ test("without a configured organizer key, the default is random, not guessable",
     }
   } finally { await a.close(); await b.close(); }
 });
+
+test("the beat laptop can send its analysis over the stage socket; phones get the new tempo", async () => {
+  const fan = await openSocket(srv.wsUrl);
+  const welcome = nextMessage(fan, (m) => m.t === "welcome");
+  fan.send(JSON.stringify({ t: "hello", zone: { c: "C", r: "M" }, calm: false }));
+  await welcome;
+  const laptop = await openSocket(`${srv.wsUrl}?role=stage&key=test-key`);
+  const tempo = nextMessage(fan, (m) => m.t === "tempo" && m.bpm === 131);
+  laptop.send(JSON.stringify({ t: "analysis", bpm: 131, downbeatAt: srv.room.roomNow() }));
+  assert.equal((await tempo).bpm, 131);
+  const err = nextMessage(laptop, (m) => m.t === "error");
+  laptop.send(JSON.stringify({ t: "analysis", bpm: 131 }));
+  assert.match((await err).error, /downbeatAt/);
+  fan.send(JSON.stringify({ t: "analysis", bpm: 90, downbeatAt: 0 }));
+  assert.match((await nextMessage(fan, (m) => m.t === "error")).error, /stage/i);
+  laptop.close(); fan.close();
+});

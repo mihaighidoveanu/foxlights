@@ -12,7 +12,7 @@ This is the contract between the fan and operator pages (frontend) and the serve
 | Change area | `PUT /api/fans/{deviceId}/area` |
 | What to show next | `GET /api/show` every second: beat grid, cues, and the beat flashes for the next 2.5 s |
 | Vote | `POST /api/poll/reinitialize`, `/status`, `/vote` |
-| Operator | `GET /api/stage/state`, `POST /api/stage/cues` (whole crowd or chosen areas), `/tempo`, `/tap`, `/calm`, `/blackout`, with an `X-Stage-Key` header |
+| Operator | `GET /api/stage/state`, `POST /api/stage/cues` (whole crowd or chosen areas), `/tempo`, `/tap`, `/calm`, `/blackout`, `/analysis` (the beat laptop), with an `X-Stage-Key` header |
 | Organizer | `PUT /api/organizer/venue` (area editor), `GET`/`PUT /api/organizer/settings` (vote timer), `POST /api/organizer/votes` (start a vote now), with an `X-Organizer-Key` header |
 
 **The beat laptop is not part of this API.** It hears the song through a cable from the mixer, and its analysis feeds the show inside the backend: tempo, mood, song sections, the AI's two showpiece picks, and the predicted breakdown. Phones only ever see the results, as tempo, cues and vote options. So the AI model can be chosen and swapped without touching the frontend. See [backend-plan.md](backend-plan.md).
@@ -102,6 +102,7 @@ The current frontend paints the latest running cue, with blackout first. That is
 | stage → server | `blackout` | none | Broadcasts a `blackout` cue at once |
 | stage → server | `calm.set` | `on: boolean` | Calm mode on or off |
 | stage → server | `tap` | optional `at` (room time) | One tap; from the 4th tap the tempo follows the taps |
+| stage → server | `analysis` | `bpm` + `downbeatAt` (room time), optional `mood`, `section`, `nextBreakdownAt`, `picks` | The beat laptop's reading of the music, about once a bar; same as `POST /api/stage/analysis` |
 | server → stage | `room.state` | `roomTime`, `tempo`, `tempos`, `cues`, `clients: [{ cid, pixel, x, y, area }]`, `seq` | On connect and on request |
 | server → stage | `clients` | `clients`, `seq` | When a phone joins, leaves or changes area |
 | server → stage | `cue`, `tempo`, `heartbeat`, `error` | as for fans | |

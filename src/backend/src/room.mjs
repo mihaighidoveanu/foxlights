@@ -12,6 +12,7 @@ export const SHOW_POLL_MS = 1_000;
 export const PHRASE_BARS = 8;
 
 const COLOR = /^#[\da-f]{6}$/i;
+const SECTIONS = ["intro", "groove", "buildup", "drop", "breakdown"];
 /** How long a phone that polls over REST counts as present after its last request. */
 const REST_SEEN_MS = 30_000;
 const TAP_RESET_MS = 2_000;
@@ -288,6 +289,40 @@ export function createRoom({
     pushSegment({ bpm: target, b0: musicBar, bpb: seg.bpb });
   }
 
+  /**
+   * The beat laptop's analysis as it arrives over the network (stage only):
+   * checked, then handed to applyAnalysis. bpm and downbeatAt come together.
+   */
+  function receiveAnalysis(msg = {}) {
+    const a = {};
+    const has = (k) => msg[k] !== undefined && msg[k] !== null;
+    if (has("bpm") || has("downbeatAt")) {
+      if (!Number.isFinite(msg.bpm) || msg.bpm <= 0) throw new RoomError("bpm must be a positive number.");
+      if (!Number.isFinite(msg.downbeatAt)) throw new RoomError("downbeatAt must be a room time in ms, sent with bpm.");
+      a.bpm = msg.bpm; a.downbeatAt = msg.downbeatAt;
+    }
+    if (has("mood")) {
+      const { energy, brightness } = msg.mood ?? {};
+      for (const v of [energy, brightness]) if (!Number.isFinite(v) || v < 0 || v > 1) throw new RoomError("mood.energy and mood.brightness must be numbers from 0 to 1.");
+      a.mood = { energy, brightness };
+    }
+    if (has("section")) {
+      if (!SECTIONS.includes(msg.section)) throw new RoomError(`section must be one of: ${SECTIONS.join(", ")}.`);
+      a.section = msg.section;
+    }
+    if (has("nextBreakdownAt")) {
+      if (!Number.isFinite(msg.nextBreakdownAt)) throw new RoomError("nextBreakdownAt must be a room time in ms.");
+      a.nextBreakdownAt = msg.nextBreakdownAt;
+    }
+    if (has("picks")) {
+      if (!Array.isArray(msg.picks) || msg.picks.length > 3) throw new RoomError("picks must be a list of up to 3 showpieces.");
+      a.picks = msg.picks;
+    }
+    applyAnalysis(a);
+    const { bpm, mood, section, picks, nextBreakdownAt } = music;
+    return { tempo: { ...tempoAt(segments, roomNow() + 60_000) }, music: { bpm, mood, section, picks, nextBreakdownAt } };
+  }
+
   /** If the beat laptop has gone quiet, ease every phone into a calm glow. */
   function checkSource() {
     if (!music.seen || sourceCalm) return;
@@ -389,6 +424,7 @@ export function createRoom({
       case "calm.set": return setCalm(Boolean(msg.on));
       case "tap": return tap(msg.at ?? roomNow());
       case "room.state": return send(conn, roomState());
+      case "analysis": return receiveAnalysis(msg);
       default: throw new RoomError("Unsupported stage command.");
     }
   }
@@ -402,7 +438,7 @@ export function createRoom({
       }
       case "telemetry": return undefined;
       default:
-        if (["cue.fire", "blackout", "tempo.set", "calm.set", "tap"].includes(msg.t)) throw new RoomError("Only the stage can do that.");
+        if (["cue.fire", "blackout", "tempo.set", "calm.set", "tap", "analysis"].includes(msg.t)) throw new RoomError("Only the stage can do that.");
         throw new RoomError("Unsupported message.");
     }
   }
@@ -458,6 +494,7 @@ export function createRoom({
     setCalm,
     tap,
     applyAnalysis,
+    receiveAnalysis,
     checkSource,
     music: () => ({ bpm: music.bpm, mood: music.mood, section: music.section, picks: music.picks, nextBreakdownAt: music.nextBreakdownAt }),
     nextPhraseAtOrAfter,
