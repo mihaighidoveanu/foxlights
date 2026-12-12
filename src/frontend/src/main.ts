@@ -1103,8 +1103,10 @@ function startLightCanvas() {
     const pulseMaxHz = calmMode ? 1 : 2;
     const pulsePeak = calmMode ? 0.4 : 1;
     let color: string | CanvasGradient = calmMode ? "#000000" : palette.night;
+    // the backend colours each beat (the operator's accent, else the AI's mood colour for the bar, else white)
+    const beatCueColor = activeCues.filter((item) => item.fx === "beat").at(-1)?.p.color;
     if (state.phase === "pulse") {
-      const pulseColor = state.operatorColor ?? "#FFFFFF";
+      const pulseColor = state.operatorColor ?? beatCueColor ?? "#FFFFFF";
       color = scaleFromBlack(pulseColor, pulseIntensity(roomNow, state.pulseBeats, pulseMaxHz, pulsePeak));
     }
 
@@ -1124,7 +1126,7 @@ function startLightCanvas() {
         background = `linear-gradient(135deg, ${colors.join(", ")})`;
       } else if (cue.fx === "beat") {
         if (state.phase !== "pulse") {
-          const pulseColor = state.operatorColor ?? "#FFFFFF";
+          const pulseColor = state.operatorColor ?? cue.p.color ?? "#FFFFFF";
           if (calmMode && !isCalmBeat(cue.at)) {
             color = "#000000";
           } else {
@@ -1139,7 +1141,7 @@ function startLightCanvas() {
         color = scaleFromBlack(calmColor, pulseIntensity(roomNow, 4, 0.5, 0.3));
         background = typeof color === "string" ? color : "#000000";
       } else if (cue.fx === "fireworks" || cue.fx === "ocean" || cue.fx === "lighters") {
-        const pulseColor = state.operatorColor ?? "#FFFFFF";
+        const pulseColor = state.operatorColor ?? cue.p.color ?? "#FFFFFF";
         const beats = cue.p.speed === undefined ? state.pulseBeats : pulseBeatCount(cue.p.speed);
         color = scaleFromBlack(pulseColor, pulseIntensity(roomNow, beats, pulseMaxHz, pulsePeak));
         background = typeof color === "string" ? color : "#000000";

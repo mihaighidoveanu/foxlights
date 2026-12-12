@@ -53,6 +53,19 @@ Steady songs, which is what bands and DJs play at a concert, track well. Music w
 
 Pick a song and press play. The browser plays it; once a second this computer runs the same beat AI and mood code as the live laptop on the music heard so far, and the page uses each answer only from the moment it arrives, so the delays you see are real. It shows one fan's phone (click anyone in the crowd), and the whole crowd with sliders for how many people are there, how many take part, and how many are exactly in sync (the rest run a little early or late). "Start a vote" opens a 10-second poll between the two showpieces the AI picks, with votes coming in and changing live; when it closes (or on "Apply crowd choice") the crowd plays the winner for 30 s, then the music takes over again. The crowd sliders are under "Crowd settings". `--songs DIR` uses another folder; `--no-feeling` skips the CLAP mood AI.
 
+## Live organizer view: the same screen, on the real show
+
+```sh
+.venv/bin/python tools/organizer.py --server http://localhost:3000 --stage-key STAGE_KEY --organizer-key ORGANIZER_KEY
+# or set STAGE_KEY / ORGANIZER_KEY (and FOXLIGHT_SERVER) in the environment; opens http://localhost:8775
+```
+
+This is how a song gets into the show. Pick a song and press play: it plays on this computer (into the venue's speakers), the same beat AI and mood AI as `live.py` listen to what has already played, and each reading goes to the backend as the beat laptop's analysis (tempo and bar line in room time, mood with its palette, and the two showpiece picks). The page is the visualiser's screen with real numbers: the phones actually connected (at the spot their fan picked), what the show tells them to light, the beat the backend is running, and the crowd's real vote, started with the organizer key. It warns when calm mode is on (phones then glow instead of following the beat) or when a tempo set by hand on the stage screen is overriding the AI, with a button for each. With the song paused, the show eases phones into a calm glow after 4 s, as it would if the music stopped.
+
+Phones pulse in the AI's mood colours: the backend gives each beat the palette's colour for that bar, in turn (the operator's accent colour from the stage screen still wins), and the crowd's showpiece plays in the colour the AI chose for it.
+
+`live.py` stays the simulation: a made-up crowd and a made-up vote, no backend needed.
+
 ## See what it predicts while a song plays (saved pages)
 
 ```sh

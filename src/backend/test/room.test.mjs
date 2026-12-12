@@ -352,3 +352,20 @@ test("legacy strobe pulse rate is clamped to 2 Hz", () => {
   room.handleMessage(stage, { t: "cue.fire", fx: "strobe", dur: 4_000, p: { color: "#FFFFFF", hz: 10 } });
   assert.equal(room.cues().find((c) => c.fx === "strobe").p.hz, 2);
 });
+
+test("beat pulses take the AI's mood colours, one per bar; the operator's colour still wins", () => {
+  const clock = fakeClock();
+  const room = createRoom({ roomNow: clock.now, bpm: 120, lead: 1_500 });
+  const white = room.showState().beats;
+  assert.ok(white.length > 0 && white.every((b) => b.p.color === "#FFFFFF"));
+  const palette = ["#451f7c", "#722699", "#b52db4"];
+  room.applyAnalysis({ bpm: 120, downbeatAt: 0, mood: { energy: 0.8, brightness: 0.5, palette } });
+  clock.t = 10_000;
+  const seg = room.tempoAt(clock.t);
+  for (const b of room.showState().beats) {
+    const bar = Math.floor(Math.round((b.at - seg.b0) / (60_000 / seg.bpm)) / seg.bpb);
+    assert.equal(b.p.color, palette[((bar % 3) + 3) % 3]);
+  }
+  room.handleMessage(fakeConn("stage"), { t: "cue.fire", fx: "pulse", dur: 1_000, p: { color: "#00ff00" } });
+  assert.ok(room.showState().beats.every((b) => b.p.color === "#00ff00"));
+});

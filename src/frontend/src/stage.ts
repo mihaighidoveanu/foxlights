@@ -514,7 +514,7 @@ function renderStage() {
           return { color: scaleFromBlack(color, intensity), shadow: color, intensity };
         }
         if (["fireworks", "ocean", "lighters"].includes(selected.fx)) {
-          const color = operatorColor ?? "#FFFFFF";
+          const color = operatorColor ?? selected.p.color ?? "#FFFFFF";
           const beats = selected.p.speed === undefined ? 1 : selected.p.speed >= 0.6 ? 1 : selected.p.speed >= 0.3 ? 2 : 4;
           const intensity = pulse(beats, calmActive ? 1 : 2, calmActive ? 0.4 : 1);
           return { color: scaleFromBlack(color, intensity), shadow: color, intensity };

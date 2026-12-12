@@ -140,6 +140,16 @@ export function createRoom({
   /** Whole-crowd cues pause the beat; calm, area cues and glows let it run underneath. */
   const pausesBeat = (c) => !c.areas && c.fx !== "glow" && c.fx !== "calm";
 
+  /**
+   * The AI's mood colours on the beat: one colour of its palette per bar, in
+   * turn, while the beat laptop is heard. null without a palette (white pulses).
+   */
+  function moodColor(bar) {
+    const palette = music.mood?.palette;
+    if (!music.seen || sourceCalm || !Array.isArray(palette) || !palette.length) return null;
+    return palette[((bar % palette.length) + palette.length) % palette.length];
+  }
+
   /** A smooth beat pulse cue, or null when this beat is outside the rate limit. */
   function beatPulse(at) {
     const seg = tempoAt(segments, at);
@@ -147,7 +157,7 @@ export function createRoom({
     const pulseStride = Math.max(1, Math.ceil(seg.bpm / (60 * MAX_FLASH_HZ)));
     if (n % pulseStride !== 0) return null;
     if (cues.some((c) => pausesBeat(c) && c.at <= at && at < c.at + c.dur)) return null;
-    const color = operatorColor ?? (n % seg.bpb === 0 ? beatColor : offBeatColor);
+    const color = operatorColor ?? moodColor(Math.floor(n / seg.bpb)) ?? (n % seg.bpb === 0 ? beatColor : offBeatColor);
     const nextSegmentAt = segments.find((segment) => segment.b0 > at)?.b0 ?? Number.POSITIVE_INFINITY;
     const dur = Math.min(beatMs(seg) * pulseStride, nextSegmentAt - at);
     return { id: `beat-${Math.round(at)}`, at, fx: "beat", dur, p: { color } };

@@ -38,6 +38,7 @@ There is one Node 20 process, with `ws` as its only dependency. All state is in 
    - If no analysis arrives for 4 s, every phone eases into a calm glow until it returns.
    - **Done:** the hook and its tests; the stage socket's `analysis` message and `POST /api/stage/analysis` (checked input) reach it; the laptop program in `src/laptop` (Python, AI beat model Beat This! small) finds tempo and bar lines live and sends them. **Still open:** mood, sections, predicted breakdown and the AI's picks from the laptop.
    - Tap tempo from the operator overrides it for songs with no clear beat. Done.
+   - Beat pulses take the mood's palette, one colour per bar in turn, while the laptop is heard; the operator's accent colour overrides it. Done.
 3. **The show director.** It maps song sections to patterns (groove: heartbeat, build-up: sparkle, drop: blackout then white, breakdown: wave) and mood to palettes, changing on phrase lines. Not started; it only needs the hook above and cues.
 4. **Votes.** Done: organizer timer, about 10 s of listening first, two showpieces from the AI's picks (or from the mood), changeable until 10 s before the showpiece plays, per-area glow, the winner played as a showpiece cue for one phrase.
 5. **Areas.** Done: organizer areas with outlines and light delays, join and Change by area id, area-only cues. The organizer's editor page itself is frontend work.
