@@ -378,6 +378,52 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
 
+  /api/organizer/showpieces:
+    get:
+      tags: [Organizer]
+      summary: The showpieces the AI picks two from for each vote, and the two it would offer now
+      security: [{ organizerKey: [] }]
+      responses:
+        "200":
+          description: The list, and the next vote's pair
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  showpieces: { type: array, items: { $ref: "#/components/schemas/Showpiece" } }
+                  next: { type: object, properties: { ids: { type: array, items: { type: string } }, fromAi: { type: boolean }, heard: { type: boolean } } }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [Organizer]
+      summary: Add a showpiece (pattern designer)
+      security: [{ organizerKey: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Showpiece" } } } }
+      responses:
+        "201": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/Showpiece" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/organizer/showpieces/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    put:
+      tags: [Organizer]
+      summary: Replace a showpiece; at least two must stay switched on
+      security: [{ organizerKey: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Showpiece" } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/Showpiece" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [Organizer]
+      summary: Delete a showpiece; at least two must stay switched on
+      security: [{ organizerKey: [] }]
+      responses:
+        "200": { description: Deleted }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
   /api/organizer/votes:
     post:
       tags: [Organizer]
@@ -399,6 +445,19 @@ components:
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   schemas:
+    Showpiece:
+      type: object
+      required: [label, colors, beats, brightness, energy]
+      properties:
+        id: { type: string, readOnly: true }
+        label: { type: string, maxLength: 24 }
+        icon: { type: string, description: One emoji }
+        colors: { type: array, minItems: 1, maxItems: 3, items: { type: string, pattern: "^#[0-9A-Fa-f]{6}$" }, description: They take turns on phones, one per pulse }
+        beats: { enum: [1, 2, 4], description: A pulse every 1, 2 or 4 beats }
+        brightness: { type: number, minimum: 0.2, maximum: 1 }
+        energy: { type: number, minimum: 0, maximum: 1, description: The music it suits, from calm (0) to intense (1) }
+        feel: { type: string, nullable: true, enum: [joyful, epic, dark, calm, tender, null] }
+        on: { type: boolean, description: Whether the AI may offer it in votes }
     Error:
       type: object
       required: [error]

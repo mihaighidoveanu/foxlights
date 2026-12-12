@@ -1,10 +1,13 @@
+import { createShowpieces, speedOf, DEFAULT_SHOWPIECES } from "./showpieces.mjs";
+
 /**
  * Showpiece votes, on the organizer's timer.
  *
  *   idle --timer or startNow--> listening (listenMs) --> open --locksAt--> idle
  *
- * When the vote opens, it offers two showpieces: the AI's picks from the beat
- * laptop if it sent them, otherwise two chosen from the music's mood. The
+ * When the vote opens, it offers two of the organizer's showpieces that are
+ * switched on: the beat laptop AI's picks if they are among them, otherwise the
+ * two that best fit the AI's reading of the music (showpieces.mjs). The
  * winner plays at the next breakdown (predicted by the laptop) or on the
  * phrase line at the end of the organizer's longest wait. Votes can change
  * until 10 s before it plays.
@@ -15,45 +18,31 @@
 export const LOCK_BEFORE_PLAY_MS = 10_000;
 const GRACE_MS = 500;
 
-export const SHOWPIECES = Object.freeze({
-  fireworks: { label: "Fireworks", color: "#FF6A3D", speed: 0.8, intensity: 1, strobeOrder: [0, 2, 1] },
-  ocean: { label: "Ocean", color: "#2D7FF9", speed: 0.4, intensity: 0.6, strobeOrder: [1, 0, 2] },
-  lighters: { label: "Lighters", color: "#FFC857", speed: 0.2, intensity: 0.5, strobeOrder: [2, 1, 0] },
-});
+/** The showpieces every show starts with (the organizer can change the list). */
+export const SHOWPIECES = Object.freeze(Object.fromEntries(DEFAULT_SHOWPIECES.map((s) => [s.id, s])));
 
 export class VoteError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
 const validVoter = (v) => typeof v === "string" && v.length >= 8 && v.length <= 128;
-const COLOR = /^#[\da-f]{6}$/i;
-const unit = (v, d) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : d);
 
-function optionFrom(pick) {
-  const base = SHOWPIECES[pick.id];
+/** A vote option from one of the organizer's showpieces (the fan app reads label, color, speed). */
+function optionFrom(s) {
   return {
-    id: pick.id,
-    label: base.label,
-    color: typeof pick.color === "string" && COLOR.test(pick.color) ? pick.color : base.color,
-    speed: unit(pick.speed, base.speed),
-    intensity: unit(pick.intensity, base.intensity),
-    strobeOrder: [...base.strobeOrder],
+    id: s.id,
+    label: s.label,
+    icon: s.icon,
+    color: s.colors[0],
+    colors: [...s.colors],
+    beats: s.beats,
+    speed: speedOf(s.beats),
+    intensity: s.brightness,
+    strobeOrder: [0, 1, 2],
   };
 }
 
-/** Two options: the AI's picks if valid (fromAi), otherwise from the mood. */
-function chooseOptions(music) {
-  const picks = Array.isArray(music?.picks)
-    ? music.picks.filter((p) => p && SHOWPIECES[p.id]).slice(0, 2)
-    : [];
-  if (picks.length === 2 && picks[0].id !== picks[1].id) return { options: picks.map(optionFrom), fromAi: true };
-  const energy = music?.mood?.energy;
-  const ids = !Number.isFinite(energy) ? ["fireworks", "lighters"]
-    : energy >= 0.5 ? ["fireworks", "ocean"] : ["lighters", "ocean"];
-  return { options: ids.map((id) => optionFrom({ id })), fromAi: false };
-}
-
-export function createVotes({ now, settings, music, nextPhraseAtOrAfter, phraseMs, areaOf, onPlay, onLean }) {
+export function createVotes({ now, settings, music, nextPhraseAtOrAfter, phraseMs, areaOf, onPlay, onLean, showpieces = createShowpieces() }) {
   let phase = "idle";
   let triggeredAt = null;
   let lastTriggerAt = null;
@@ -77,7 +66,8 @@ export function createVotes({ now, settings, music, nextPhraseAtOrAfter, phraseM
 
   function open() {
     const t = now();
-    const { options, fromAi } = chooseOptions(music());
+    const { pair, fromAi } = showpieces.choose(music());
+    const options = pair.map(optionFrom);
     const playsAt = playTime(t);
     count += 1;
     poll = {
@@ -101,11 +91,11 @@ export function createVotes({ now, settings, music, nextPhraseAtOrAfter, phraseM
     const winner = poll.options[poll.winnerIndex];
     onPlay({
       id: `show-${poll.id}`,
-      fx: winner.id,
+      fx: winner.id, // phones play any cue marked showpiece the same way, built-in or designed
       at: poll.playsAt,
       dur: phraseMs(poll.playsAt),
-      // phones show the AI's colour for its picks; without the AI the showpiece pulses white as before
-      p: { color: poll.fromAi ? winner.color : "#FFFFFF", speed: winner.speed, intensity: winner.intensity },
+      // as designed in the organizer's pattern designer: colours take turns, one per pulse
+      p: { showpiece: true, label: winner.label, color: winner.color, ...(winner.colors.length > 1 ? { colors: [...winner.colors] } : {}), speed: winner.speed, intensity: winner.intensity },
     });
     phase = "idle";
   }
@@ -151,6 +141,8 @@ export function createVotes({ now, settings, music, nextPhraseAtOrAfter, phraseM
 
   return {
     phase: () => phase,
+    /** The two showpieces a vote opened now would offer. */
+    preview: () => showpieces.choose(music()),
     /** Advance the timer; call often (the server calls it every 100 ms). */
     tick() {
       const t = now();
