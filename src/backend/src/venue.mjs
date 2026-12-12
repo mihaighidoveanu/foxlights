@@ -235,6 +235,14 @@ export function createVenue() {
       const a = areas.find((x) => x.id === id);
       return a ? copy(a) : null;
     },
+    /** The area id of square [row, col] of the active grid; undefined if it is off the grid or outside the drawn area. */
+    squareArea(square) {
+      const v = active();
+      if (!Array.isArray(square) || square.length !== 2 || !square.every(Number.isInteger)) return undefined;
+      const [r, c] = square;
+      if (r < 0 || c < 0 || r >= v.rows || c >= v.cols) return undefined;
+      return v.areas.find((a) => a.cells.some(([ar, ac]) => ar === r && ac === c))?.id;
+    },
     /** Area id from {areaId} or a 3 x 3 {zone}; null if neither. */
     resolve({ areaId, zone } = {}) {
       if (areaId !== undefined && areaId !== null) {

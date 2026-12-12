@@ -58,6 +58,7 @@ const state = {
   venue: null as Venue | null,
   venueError: "",
   areaId: null as string | null,
+  square: null as [number, number] | null, // the fine-grid square, when the phone placed itself by location
   spot: "none" as "none" | "located" | "picked" | "remembered" | "skipped",
   showPicker: false,
   locating: false,
@@ -218,11 +219,12 @@ function renderJoin() {
 }
 
 /** The fan's area (null: whole crowd only), remembered for this venue on this phone. */
-function setSpot(areaId: string | null, how: typeof state.spot) {
+function setSpot(areaId: string | null, how: typeof state.spot, square: [number, number] | null = null) {
   state.areaId = areaId;
+  state.square = areaId ? square : null;
   state.spot = how;
   try {
-    window.localStorage.setItem(spotKey, JSON.stringify({ venueId: state.venue?.id, areaId, how }));
+    window.localStorage.setItem(spotKey, JSON.stringify({ venueId: state.venue?.id, areaId, square: state.square, how }));
   } catch {
     // private mode: the spot just isn't remembered
   }
@@ -236,6 +238,7 @@ async function refreshVenue() {
     state.venueError = error instanceof Error ? error.message : "Could not load the venue map.";
     return;
   }
+  if (state.square && state.venue.cells[state.square[0]]?.[state.square[1]] !== state.areaId) state.square = null;
   if (state.areaId && !areaName(state.venue, state.areaId)) {
     state.areaId = null;
     if (state.spot !== "skipped") state.spot = "none";
@@ -251,6 +254,8 @@ async function startJoin() {
       if (typeof saved.areaId === "string" && areaName(state.venue, saved.areaId)) {
         state.areaId = saved.areaId;
         state.spot = "remembered";
+        const sq = saved.square;
+        if (Array.isArray(sq) && sq.length === 2 && state.venue?.cells[sq[0]]?.[sq[1]] === saved.areaId) state.square = [sq[0], sq[1]];
       } else if (saved.how === "skipped") state.spot = "skipped";
     }
   } catch {
@@ -271,7 +276,7 @@ async function findMySpot(): Promise<boolean> {
   state.locating = false;
   let found = false;
   if (result.kind === "found") {
-    setSpot(result.areaId, "located");
+    setSpot(result.areaId, "located", result.square);
     state.showPicker = false;
     state.locationMessage = "";
     found = true;
@@ -410,9 +415,14 @@ function attachMenuSpot() {
   root.querySelector("#menu-skip")?.addEventListener("click", () => { void changeSpot(null, "skipped"); });
   root.querySelector("#menu-locate")?.addEventListener("click", async () => {
     const before = state.areaId;
+    const beforeSquare = state.square;
     state.menuNotice = "";
     await findMySpot();
-    if (state.areaId !== before) await changeSpot(state.areaId, state.spot, true);
+    if (state.areaId !== before) await changeSpot(state.areaId, state.spot, true, state.square);
+    else if (state.square && String(state.square) !== String(beforeSquare)) {
+      await changeSpot(state.areaId, state.spot, false, state.square); // same area, another square: the room needs it for square cues
+      state.menuNotice = "Still in the same area.";
+    }
     else if (!state.showPicker) state.menuNotice = "Still in the same area.";
     else state.menuNotice = state.locationMessage;
     updateMenuSpot();
@@ -470,12 +480,12 @@ function setCalmState(enabled: boolean) {
 }
 
 /** Move to another area (null: whole crowd only) while in the show: the phone tells the room, no reconnect. */
-async function changeSpot(areaId: string | null, how: typeof state.spot, keepNotice = false) {
-  setSpot(areaId, how);
+async function changeSpot(areaId: string | null, how: typeof state.spot, keepNotice = false, square: [number, number] | null = null) {
+  setSpot(areaId, how, square);
   if (!keepNotice) state.menuNotice = "";
   const socket = state.roomSocket;
   if (socket && socket.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ t: "area.set", areaId }));
+    socket.send(JSON.stringify(state.square ? { t: "area.set", square: state.square } : { t: "area.set", areaId }));
   }
   updateMenuSpot();
 }
@@ -496,13 +506,14 @@ async function onVenueChanged() {
     renderJoin();
     return;
   }
-  if (state.areaId === before && before) {
+  const relocate = how === "located" && Boolean(state.venue?.locate);
+  if (state.areaId === before && before && !relocate) {
     updateMenuSpot();
     return;
   }
-  if (how === "located" && state.venue?.locate) {
+  if (relocate) {
     const found = await findMySpot();
-    if (state.areaId) await changeSpot(state.areaId, "located", true); // found, or a best guess near the edge
+    if (state.areaId) await changeSpot(state.areaId, "located", true, state.square); // the room cleared squares: send the new one // found, or a best guess near the edge
     if (found) {
       state.menuNotice = `The map changed: you're now in ${areaName(state.venue, state.areaId)?.name}.`;
       updateMenuSpot();
@@ -573,7 +584,7 @@ async function connectToRoom() {
   }
   socket.send(JSON.stringify({
     t: "hello",
-    ...(state.areaId ? { areaId: state.areaId } : {}),
+    ...(state.square ? { square: state.square } : state.areaId ? { areaId: state.areaId } : {}),
   }));
 
   const welcomed = new Promise<void>((resolve, reject) => {

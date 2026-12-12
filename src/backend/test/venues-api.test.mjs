@@ -83,3 +83,12 @@ test("built-in venues are copied on save, and bad venues get a reason", async ()
   assert.match((await bad.json()).error, /cellM/);
   assert.equal((await call("PUT", "/api/organizer/venues/active", { id: "nope" }, org)).status, 400);
 });
+
+test("phones placed by location send their square; the REST answer carries it", async () => {
+  const fan = await (await call("POST", "/api/fans", { square: [2, 1] })).json();
+  assert.deepEqual(fan.square, [2, 1]);
+  assert.equal(fan.area, "BC");
+  const moved = await (await call("PUT", `/api/fans/${fan.deviceId}/area`, { areaId: "FL" })).json();
+  assert.equal(moved.square, null);
+  assert.equal((await call("POST", "/api/fans", { square: [7, 0] })).status, 400);
+});

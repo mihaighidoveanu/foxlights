@@ -76,8 +76,18 @@ export function createRoom({
     const out = { ...msg, seq: ++seq };
     for (const conn of connections) if (!role || conn.role === role) send(conn, out);
   };
-  const reaches = (cue, device) => !cue.areas || (device?.area != null && cue.areas.includes(device.area));
-  const copyCue = (c) => ({ ...c, p: { ...c.p }, ...(c.areas ? { areas: [...c.areas] } : {}) });
+  const sameSquare = (a, b) => a[0] === b[0] && a[1] === b[1];
+  /** Whole-crowd cues reach everyone; area and square cues reach the phones there (a phone with only a zone: any square in it). */
+  const reaches = (cue, device) => {
+    if (!cue.areas && !cue.squares) return true;
+    if (device?.area == null) return false;
+    if (cue.areas?.includes(device.area)) return true;
+    if (!cue.squares) return false;
+    return device.square
+      ? cue.squares.some((sq) => sameSquare(sq, device.square))
+      : cue.squares.some((sq) => venue.squareArea(sq) === device.area);
+  };
+  const copyCue = (c) => ({ ...c, p: { ...c.p }, ...(c.areas ? { areas: [...c.areas] } : {}), ...(c.squares ? { squares: c.squares.map((sq) => [...sq]) } : {}) });
 
   /** Send a cue to the stage and to the phones it is for. */
   function deliver(cue) {
@@ -140,7 +150,7 @@ export function createRoom({
   }
 
   /** Whole-crowd cues pause the beat; calm, area cues and glows let it run underneath. */
-  const pausesBeat = (c) => !c.areas && c.fx !== "glow" && c.fx !== "calm";
+  const pausesBeat = (c) => !c.areas && !c.squares && c.fx !== "glow" && c.fx !== "calm";
 
   /**
    * The AI's mood colours on the beat: one colour of its palette per bar, in
@@ -199,7 +209,7 @@ export function createRoom({
     const live = new Set();
     for (const conn of connections) if (conn.role === "fan" && conn.device) live.add(conn.device);
     for (const d of devices.values()) if (now - d.lastSeen < restSeenMs) live.add(d);
-    return [...live].map((d) => ({ cid: d.cid, pixel: d.pixel, area: d.area, ...coordinates(d.cid, d.area) }));
+    return [...live].map((d) => ({ cid: d.cid, pixel: d.pixel, area: d.area, square: d.square ? [...d.square] : null, ...coordinates(d.cid, d.area) }));
   }
   const announceClients = () => broadcast({ t: "clients", clients: clientList() }, "stage");
 
@@ -214,11 +224,24 @@ export function createRoom({
     return [...new Set(areas)];
   }
 
+  /** Cue squares: [[row, col], ...] on the venue's grid, at most one per square. */
+  function checkSquares(squares) {
+    if (squares === undefined || squares === null) return undefined;
+    if (!Array.isArray(squares) || squares.length === 0 || squares.length > 400) throw new RoomError("squares must be a list of 1–400 [row, col] squares.");
+    const out = [];
+    for (const sq of squares) {
+      if (venue.squareArea(sq) === undefined) throw new RoomError(`Unknown square: ${JSON.stringify(sq)}`);
+      if (!out.some((o) => sameSquare(o, sq))) out.push([sq[0], sq[1]]);
+    }
+    return out;
+  }
+
   function fireCue(msg) {
     const fx = OPERATOR_EFFECTS.has(msg.fx) ? msg.fx : "solid";
     const color = msg.p?.color;
     if (typeof color !== "string" || !COLOR.test(color)) throw new RoomError("Cue color must be a six-digit hex value.");
     const areas = checkAreas(msg.areas);
+    const squares = checkSquares(msg.squares);
     const dur = Number.isInteger(msg.dur) ? Math.max(500, Math.min(msg.dur, 60_000)) : 6_000;
     const p = { color };
     if (fx === "gradient") {
@@ -232,6 +255,7 @@ export function createRoom({
     if (fx === "strobe") p.hz = Math.min(MAX_FLASH_HZ, Number(msg.p?.hz) > 0 ? Number(msg.p.hz) : MAX_FLASH_HZ);
     const cue = { id: `cue-${++cueCount}`, at: cueTime(segments, roomNow(), { lead }), fx, dur, p };
     if (areas) cue.areas = areas;
+    if (squares) cue.squares = squares;
     if (fx === "pulse" || fx === "strobe") {
       operatorColor = color;
       broadcast({ t: "operator.color", color });
@@ -422,13 +446,22 @@ export function createRoom({
 
   /** The areas changed: drop areas that are gone, and tell everyone (phones look for their area again). */
   function venueChanged() {
-    for (const d of devices.values()) if (d.area && !venue.area(d.area)) d.area = null;
+    for (const d of devices.values()) {
+      if (d.area && !venue.area(d.area)) d.area = null;
+      d.square = null; // the grid changed: phones placed by location send their new square
+    }
     broadcast({ t: "venue", id: venue.activeId() });
     announceClients();
   }
 
-  function resolveArea(msg) {
-    return venueCall(() => venue.resolve({ areaId: msg.areaId, zone: msg.zone }));
+  /** Where a phone is: its square (placed by location) and the zone that holds it, or just a zone. */
+  function resolvePlace(msg) {
+    if (msg.square !== undefined && msg.square !== null) {
+      const area = venue.squareArea(msg.square);
+      if (area === undefined) throw new RoomError(`Unknown square: ${JSON.stringify(msg.square)}`);
+      return { area, square: [msg.square[0], msg.square[1]] };
+    }
+    return { area: venueCall(() => venue.resolve({ areaId: msg.areaId, zone: msg.zone })), square: null };
   }
 
   /** Join or rejoin a phone; returns its device and the welcome payload. */
@@ -436,9 +469,9 @@ export function createRoom({
     let device = typeof msg.deviceId === "string" ? devices.get(msg.deviceId) : undefined;
     let deviceId = msg.deviceId;
     if (!device) {
-      const area = resolveArea(msg);
+      const { area, square } = resolvePlace(msg);
       deviceId = newId();
-      device = { cid: `c_${++pixels}`, pixel: pixels, area, lastSeen: Number.NEGATIVE_INFINITY };
+      device = { cid: `c_${++pixels}`, pixel: pixels, area, square, lastSeen: Number.NEGATIVE_INFINITY };
       devices.set(deviceId, device);
     }
     const welcome = {
@@ -447,6 +480,7 @@ export function createRoom({
       deviceId,
       pixel: device.pixel,
       area: device.area,
+      square: device.square ? [...device.square] : null,
       delayMs: delayOf(device.area),
       ...coordinates(device.cid, device.area),
       roomTime: roomNow(),
@@ -478,9 +512,9 @@ export function createRoom({
   }
 
   function moveDevice(device, msg) {
-    device.area = resolveArea(msg);
+    Object.assign(device, resolvePlace(msg));
     announceClients();
-    return { area: device.area, delayMs: delayOf(device.area) };
+    return { area: device.area, square: device.square ? [...device.square] : null, delayMs: delayOf(device.area) };
   }
 
   /** Everything a polling phone needs: beat grid, its cues, and beat fades ahead. */

@@ -21,7 +21,7 @@ This is the contract between the fan and operator pages (frontend) and the serve
 
 Fans only ever see 3 × 3 zones, whatever the grid's size: Front/Middle/Back × left/centre/right, ids `FL` … `BR`. Each square belongs to the zone its middle falls in (a 10-row grid splits into thirds). `cells[row][col]` holds that zone id. The zones are the areas the room uses: area cues, votes and light delays (from each zone's distance to the front, at about 343 m/s). Indoor venues have no outline: just the 3 × 3 zones. Built-in demo venues are read-only: saving one makes a copy.
 
-The fan page asks for location only after the fan taps **Find my spot**. It turns the coordinates into a square and the square into a zone, in the browser, and sends only the zone id. Outside the outline, or when location is denied or very rough, the 3 × 3 map opens with the nearest zone picked. Skip means no zone: whole-crowd effects only. When the venue in use changes, every socket gets `{ "t": "venue", "id": … }`; phones whose zone is gone lose it and look again (or ask).
+The fan page asks for location only after the fan taps **Find my spot**. It turns the coordinates into a square and the square into a zone, in the browser, and sends only the square `[row, col]` (the server works out the zone from it) or, when the fan picked a zone by hand, the zone id. Phones with a square get square cues for that square; phones with only a zone get a square cue when any targeted square is in their zone. Outside the outline, or when location is denied or very rough, the 3 × 3 map opens with the nearest zone picked. Skip means no zone: whole-crowd effects only. When the venue in use changes, every socket gets `{ "t": "venue", "id": … }`; phones whose zone is gone lose it and look again (or ask).
 
 The default fan pulse is black → white → black, synchronized to the room beat and the poll winner's rhythm. Calm mode starts enabled and is controlled only by the stage operator; phones receive the setting but cannot change it. An operator pulse cue (including the legacy strobe cue) sets the room's in-memory `operatorColor`; it overrides white until the operator resets it or the backend restarts. Reset also cancels active operator pulse cues.
 
@@ -70,9 +70,9 @@ A ping with a non-integer `id` or a non-numeric `t0` gets no pong.
 
 | Message | Fields | Notes |
 |---|---|---|
-| `hello` | `areaId` or `zone: { c: "L"｜"C"｜"R", r: "F"｜"M"｜"B" }`, optional `deviceId: string` | Sent once, after the socket opens. Send back the `deviceId` from an earlier `welcome` so a reload keeps the same identity and area |
+| `hello` | `square: [row, col]` (placed by location), `areaId` or `zone: { c: "L"｜"C"｜"R", r: "F"｜"M"｜"B" }`, optional `deviceId: string` | Sent once, after the socket opens. Send back the `deviceId` from an earlier `welcome` so a reload keeps the same identity and area |
 | `telemetry` | anything | Accepted and ignored for now |
-| `area.set` | `areaId` or `zone`, as in `hello` | For the "Change" button: updates the phone's area without reconnecting |
+| `area.set` | `square`, `areaId` or `zone`, as in `hello` | For the "Change" button: updates the phone's area without reconnecting |
 
 ### server → phone
 
@@ -109,7 +109,7 @@ The current frontend paints the latest running cue, with blackout first. Beat cu
 | Direction | Message | Fields | Effect |
 |---|---|---|---|
 | stage → server | `room.state` | none | Asks for the current state |
-| stage → server | `cue.fire` | `fx: "solid"｜"gradient"｜"pulse"｜"strobe"｜"glow"`, `dur` (500–60000 ms), `p: { color: "#RRGGBB", colors?: ["#RRGGBB", ...], hz? }` | Broadcasts a `cue` on the next bar; pulse cues (including legacy strobe) also set the room's default pulse accent |
+| stage → server | `cue.fire` | `fx: "solid"｜"gradient"｜"pulse"｜"strobe"｜"glow"`, `dur` (500–60000 ms), `p: { color: "#RRGGBB", colors?: ["#RRGGBB", ...], hz? }`, optional `areas: [zoneId, ...]` and/or `squares: [[row, col], ...]` (1–400 squares of the venue's grid) | Broadcasts a `cue` on the next bar; pulse cues (including legacy strobe) also set the room's default pulse accent |
 | stage → server | `operator.color.reset` | none | Clears the accent and active operator pulse cues, returning fans to black → white → black |
 | stage → server | `tempo.set` | `bpm` (clamped to 60–600) | Sets a manual tempo override and broadcasts the new grid for the next bar |
 | stage → server | `tempo.follow` | none | Clears the manual override; the next beat-laptop analysis sets tempo again |

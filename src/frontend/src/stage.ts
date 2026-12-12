@@ -7,6 +7,7 @@ interface StageClient {
   x: number;
   y: number;
   area?: string | null;
+  square?: [number, number] | null;
 }
 
 interface StageCue {
@@ -15,6 +16,7 @@ interface StageCue {
   dur: number;
   fx: string;
   areas?: string[];
+  squares?: [number, number][];
   p: { color?: string; colors?: string[]; hz?: number; speed?: number; showpiece?: boolean };
 }
 
@@ -274,6 +276,7 @@ function renderStage() {
             x: value.x,
             y: value.y,
             area: typeof value.area === "string" ? value.area : null,
+            square: Array.isArray(value.square) && value.square.length === 2 ? [Number(value.square[0]), Number(value.square[1])] : null,
           });
         }
         const count = document.querySelector<HTMLElement>("#client-count");
@@ -498,7 +501,8 @@ function renderStage() {
       };
       const drawCue = (cue: StageCue | undefined, client: StageClient): { color: string | CanvasGradient; shadow: string; intensity: number } => {
         if (blackout) return { color: "#000000", shadow: "#000000", intensity: 0 };
-        const areaCue = activeCues.filter((item) => item.areas?.includes(client.area ?? "")).at(-1);
+        const areaCue = activeCues.filter((item) => item.areas?.includes(client.area ?? "")
+          || Boolean(client.square && item.squares?.some(([r, c]) => r === client.square![0] && c === client.square![1]))).at(-1);
         const selected = areaCue ?? cue;
         if (!selected) {
           return calmActive
@@ -530,7 +534,7 @@ function renderStage() {
         const color = selected.p.color ?? "#000000";
         return { color, shadow: color, intensity: 1 };
       };
-      const globalCue = blackout ?? activeCues.filter((item) => !item.areas).at(-1);
+      const globalCue = blackout ?? activeCues.filter((item) => !item.areas && !item.squares).at(-1);
       for (const client of clients.values()) {
         const rendered = drawCue(globalCue, client);
         context.beginPath();

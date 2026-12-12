@@ -25,7 +25,7 @@ export interface Venue {
 
 /** found: clearly in one area. edge: near a border or a rough fix, with a best guess. outside: not at the venue. */
 export type LocateResult =
-  | { kind: "found"; areaId: string }
+  | { kind: "found"; areaId: string; square: [number, number] | null }
   | { kind: "edge"; guess: string | null }
   | { kind: "outside" }
   | { kind: "error"; message: string };
@@ -77,6 +77,20 @@ function readVenue(body: unknown): Venue {
   };
 }
 
+/** The fine-grid square under a location, or null off the grid (or a venue without a map). */
+function squareAt(venue: Venue, lat: number, lng: number): [number, number] | null {
+  const p = venue.place;
+  if (!p) return null;
+  const t = (p.bearingDeg * Math.PI) / 180;
+  const east = (lng - p.lng) * M_PER_DEG * Math.cos((p.lat * Math.PI) / 180);
+  const north = (lat - p.lat) * M_PER_DEG;
+  const toStage = east * Math.sin(t) + north * Math.cos(t);
+  const right = east * Math.cos(t) - north * Math.sin(t);
+  const r = Math.floor(((p.depthM / 2 - toStage) / p.depthM) * venue.rows);
+  const c = Math.floor(((right + p.widthM / 2) / p.widthM) * venue.cols);
+  return r >= 0 && r < venue.rows && c >= 0 && c < venue.cols ? [r, c] : null;
+}
+
 /** The area under a location, or undefined outside the venue (null: inside, on a square with no area). */
 function areaAt(venue: Venue, lat: number, lng: number): string | null | undefined {
   if (venue.place) {
@@ -110,7 +124,10 @@ function inside(lat: number, lng: number, outline: { lat: number; lng: number }[
 export function placeFan(venue: Venue, lat: number, lng: number, accuracyM: number): LocateResult {
   if (accuracyM > TOO_ROUGH_M) return { kind: "edge", guess: null };
   const centre = areaAt(venue, lat, lng);
-  if (centre) return { kind: "found", areaId: centre };
+  if (centre) {
+    const square = squareAt(venue, lat, lng);
+    return { kind: "found", areaId: centre, square: square && venue.cells[square[0]][square[1]] === centre ? square : null };
+  }
   // look around the fix, as far as the phone says it might be off
   const seen = new Map<string, number>();
   let inVenue = centre !== undefined;

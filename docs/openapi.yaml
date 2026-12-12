@@ -72,6 +72,7 @@ paths:
             schema:
               type: object
               properties:
+                square: { type: array, minItems: 2, maxItems: 2, items: { type: integer }, description: "[row, col] of the venue's grid, when the phone placed itself by location; the area follows from it. Wins over areaId" }
                 areaId: { type: string, description: An area id from GET /api/venue (matched from the phone's location, or picked on the map) }
                 zone: { $ref: "#/components/schemas/Zone" }
                 deviceId: { type: string }
@@ -231,6 +232,7 @@ paths:
               properties:
                 fx: { enum: [solid, gradient, strobe, pulse, glow], default: solid }
                 areas: { type: array, items: { type: string }, description: Only phones in these areas show it. Omit for the whole crowd }
+                squares: { type: array, minItems: 1, maxItems: 400, items: { type: array, minItems: 2, maxItems: 2, items: { type: integer } }, description: "Squares [row, col] of the venue's grid. Phones placed in one of them show it; phones with only a zone show it when a square in their zone is targeted" }
                 dur: { type: integer, minimum: 500, maximum: 60000, default: 6000 }
                 p:
                   type: object
@@ -608,6 +610,7 @@ components:
         at: { type: number, description: Room time it starts }
         dur: { type: number }
         areas: { type: array, items: { type: string }, description: Present only on area cues; the server sends these only to phones in those areas }
+        squares: { type: array, items: { type: array, items: { type: integer } }, description: Present only on square cues ([row, col] of the venue's grid) }
         fx:
           type: string
           description: |

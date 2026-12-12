@@ -40,7 +40,7 @@ test("the organizer draws areas; fans join and change by area id", async () => {
   assert.equal(w.delayMs, 180);
   assert.equal((await call("POST", "/api/fans", { areaId: "nope" })).status, 400);
   const moved = await call("PUT", `/api/fans/${w.deviceId}/area`, { areaId: "pit" });
-  assert.deepEqual(await moved.json(), { deviceId: w.deviceId, area: "pit", delayMs: 0 });
+  assert.deepEqual(await moved.json(), { deviceId: w.deviceId, area: "pit", square: null, delayMs: 0 });
 });
 
 test("settings: read and change the vote timer", async () => {
