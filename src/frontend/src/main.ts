@@ -490,6 +490,7 @@ function updateMenuSpot() {
 /** The organizer switched venue or redrew it: find the area again, or ask. */
 async function onVenueChanged() {
   const before = state.areaId;
+  const how = state.spot; // refreshVenue forgets an area that is gone
   await refreshVenue();
   if (state.screen === "join") {
     renderJoin();
@@ -499,16 +500,16 @@ async function onVenueChanged() {
     updateMenuSpot();
     return;
   }
-  if (state.spot === "located" && state.venue?.locate) {
+  if (how === "located" && state.venue?.locate) {
     const found = await findMySpot();
+    if (state.areaId) await changeSpot(state.areaId, "located", true); // found, or a best guess near the edge
     if (found) {
-      await changeSpot(state.areaId, "located", true);
       state.menuNotice = `The map changed: you're now in ${areaName(state.venue, state.areaId)?.name}.`;
       updateMenuSpot();
       return;
     }
   }
-  if (state.spot !== "skipped") {
+  if (how !== "skipped") {
     state.menuNotice = "The organizer changed the map. Tap your area:";
     updateMenuSpot();
     openMenu();

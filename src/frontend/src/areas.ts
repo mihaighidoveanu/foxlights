@@ -32,7 +32,7 @@ export type LocateResult =
 
 const COLORS = ["#7cf5c4", "#ff7ac6", "#6fd3ff", "#ffe66d", "#ffb38a", "#b9a7ff", "#a3e635", "#ff8f9c", "#8ef0ff", "#f0abfc"];
 const M_PER_DEG = 111_320;
-const TOO_ROUGH_M = 250; // a fix this rough can't place anyone in an area
+const TOO_ROUGH_M = 120; // a fix rougher than this can't place anyone in an area
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -96,10 +96,14 @@ function inside(lat: number, lng: number, outline: { lat: number; lng: number }[
   return hit;
 }
 
-/** Which area a position is in, allowing for how rough the phone's fix is. */
+/**
+ * Which area a position is in. Standing in an area places the fan there (a wrong guess costs one tap on Change);
+ * the map opens only for a very rough fix, a square with no area, or just outside the venue (with the nearest area as a guess).
+ */
 export function placeFan(venue: Venue, lat: number, lng: number, accuracyM: number): LocateResult {
   if (accuracyM > TOO_ROUGH_M) return { kind: "edge", guess: null };
   const centre = areaAt(venue, lat, lng);
+  if (centre) return { kind: "found", areaId: centre };
   // look around the fix, as far as the phone says it might be off
   const seen = new Map<string, number>();
   let inVenue = centre !== undefined;
@@ -112,10 +116,9 @@ export function placeFan(venue: Venue, lat: number, lng: number, accuracyM: numb
     if (id !== undefined) inVenue = true;
     if (id) seen.set(id, (seen.get(id) ?? 0) + 1);
   }
-  if (centre) seen.set(centre, (seen.get(centre) ?? 0) + 3);
   if (!inVenue || seen.size === 0) return inVenue ? { kind: "edge", guess: null } : { kind: "outside" };
   const best = [...seen.entries()].sort((a, b) => b[1] - a[1])[0][0];
-  return centre && seen.size === 1 ? { kind: "found", areaId: centre } : { kind: "edge", guess: best };
+  return { kind: "edge", guess: best };
 }
 
 /** Ask the phone where it is (one permission prompt) and place the fan. */
