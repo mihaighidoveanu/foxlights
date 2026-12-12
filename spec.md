@@ -55,6 +55,35 @@ Phones never flash when a message arrives. They flash at a time on a shared cloc
 - The Hackstage Wi-Fi under load stands in for a congested mobile network. At 09:15 it had a 50 ms median, a 371 ms p99 and a 777 ms worst-case round trip, which is still inside the 1500 ms lead.
 - Hosting is a single always-on HTTPS instance with state in memory and a 15 s heartbeat.
 
+## 6. Who drives the show: the beat laptop
+
+- The beat laptop leads the show from moment to moment. No operator presses are needed during a song.
+- Besides tempo and energy, the laptop detects the song's sections (intro, build-up, drop, breakdown) and sends them a bar or more ahead when it can predict them.
+- The server's show director maps sections to patterns:
+  - **Heartbeat:** steady groove.
+  - **Sparkle:** build-up.
+  - **Blackout, then white:** the drop.
+  - **The wave:** a breakdown or a phrase change.
+  - **Crowd vote:** opened automatically on a breakdown. The winning colour floods the room on the next bar after it closes.
+- The operator keeps only safety and override controls: blackout, calm mode and tap tempo. What the operator screen shows is still open.
+
+## 7. Reloads and voting
+
+- **Reload or reconnect:** the phone keeps its area and its vote. The server issues a random device id on the first visit, the phone stores it locally, and `hello` sends it back. A reload therefore brings back the same area and the vote already cast, with no new questions. The **Change** button still lets the fan change their area.
+- **One vote per phone, no logins:** each device id can cast one vote per poll, and the vote is final once sent. This replaces the build spec's "revote, last wins" rule.
+  - Limit: without logins this is best effort. Someone who clears the browser's storage or opens a private tab gets a new device id. Blocking by IP is not used, because many phones on mobile data or on the venue Wi-Fi share one address. That is acceptable for the demo.
+
+## 8. Organizer area editor
+
+- Hackstage gets the organizer's area editor: before the show, the organizer draws and names the areas, sets their landmark labels and light delays, and the server sends the layout to phones in `welcome`.
+- For the indoor Hackstage room the default layout is the 3×3 grid, editable in the same editor.
+
+## Open questions
+
+- What fans see when the beat laptop loses the beat or disconnects.
+- What a fan's phone does when it loses signal mid-show.
+- What the operator screen shows.
+
 ## Not used
 
 - Bluetooth: there is no Web Bluetooth in iPhone Safari.
