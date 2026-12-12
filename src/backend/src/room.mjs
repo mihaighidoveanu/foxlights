@@ -421,7 +421,25 @@ export function createRoom({
     const ms = beatMs(tempoAt(segments, at));
     // calm mode keeps it dim, as it does every other light
     const calm = Boolean(operatorCalm || sourceCalm);
-    const lights = areaCues(piece.moves, venue.areas(), { at, dur, beatMs: ms, brightness: piece.brightness * (calm ? 0.4 : 1) });
+    const opts = { at, dur, beatMs: ms, brightness: piece.brightness * (calm ? 0.4 : 1) };
+    // on a venue with a grid, every square lights on its own (phones placed by location know their square)
+    const grid = typeof venue.publicVenue === "function" ? venue.publicVenue() : null;
+    if (grid && Number.isInteger(grid.rows) && Number.isInteger(grid.cols) && Array.isArray(grid.cells) && grid.rows * grid.cols > 9) {
+      const squares = [];
+      for (let r = 0; r < grid.rows; r += 1) for (let c = 0; c < grid.cols; c += 1) {
+        if (grid.cells[r]?.[c] != null) squares.push({ id: `${r},${c}`, rc: [r, c], map: { x: (c + 0.5) / grid.cols, y: (r + 0.5) / grid.rows } });
+      }
+      // squares lit the same way at the same moment share one cue
+      const same = new Map();
+      for (const l of areaCues(piece.moves, squares, opts)) {
+        const key = `${l.at}|${l.dur}|${l.color}`;
+        if (!same.has(key)) same.set(key, { at: l.at, dur: l.dur, color: l.color, squares: [] });
+        same.get(key).squares.push(squares.find((q) => q.id === l.area).rc);
+      }
+      [...same.values()].forEach((g, i) => addCue({ id: `${base.id}-sq-${i}`, fx: "pattern", at: g.at, dur: g.dur, squares: g.squares, p: { color: g.color } }));
+      return base;
+    }
+    const lights = areaCues(piece.moves, venue.areas(), opts);
     lights.forEach((l, i) => addCue({ id: `${base.id}-${l.area}-${i}`, fx: "pattern", at: l.at, dur: l.dur, areas: [l.area], p: { color: l.color } }));
     return base;
   }
