@@ -1,8 +1,8 @@
 import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
 
-const STATIC_DIR = process.env.STATIC_DIR ? normalize(process.env.STATIC_DIR) : null;
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2" };
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
@@ -24,10 +24,13 @@ export async function startServer({
   host = "0.0.0.0",
   bpm = Number(process.env.BPM ?? 120),
   stageKey = process.env.STAGE_KEY ?? "local-demo-key",
-  organizerKey = process.env.ORGANIZER_KEY ?? "local-organizer-key",
+  // no guessable default: without ORGANIZER_KEY a random key is made and printed at startup
+  organizerKey = process.env.ORGANIZER_KEY || randomUUID(),
+  staticDir = process.env.STATIC_DIR, // the built fan app (src/frontend/dist), served in deploys
   heartbeatMs = 15_000,
   lead = 1_500,
 } = {}) {
+  const STATIC_DIR = staticDir ? normalize(staticDir) : null;
   const roomNow = createRoomClock();
   const room = createRoom({ roomNow, bpm, lead });
   const votes = createVotes({
@@ -131,7 +134,9 @@ export async function startServer({
     const url = new URL(req.url ?? "/", "http://localhost");
     if (req.method === "GET" && STATIC_DIR && !url.pathname.startsWith("/api/") && url.pathname !== "/demo") {
       // deploy: serve the built fan app; unknown paths (e.g. /stage) fall back to index.html
-      const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, "");
+      let decoded;
+      try { decoded = decodeURIComponent(url.pathname); } catch { sendJson(res, 400, { error: "Malformed address." }); return; }
+      const rel = normalize(decoded).replace(/^([/\\])+/, "");
       const file = join(STATIC_DIR, rel);
       const send = (path) => readFile(path).then((body) => {
         const type = MIME[extname(path)] ?? "application/octet-stream";
@@ -139,7 +144,8 @@ export async function startServer({
         res.writeHead(200, { "Content-Type": type, "Cache-Control": cache });
         res.end(body);
       });
-      const safe = file.startsWith(STATIC_DIR) && rel !== "" ? file : join(STATIC_DIR, "index.html");
+      const inside = file === STATIC_DIR || file.startsWith(STATIC_DIR.endsWith(sep) ? STATIC_DIR : STATIC_DIR + sep);
+      const safe = inside && rel !== "" ? file : join(STATIC_DIR, "index.html");
       send(safe).catch(() => send(join(STATIC_DIR, "index.html"))).catch(() => { res.writeHead(404); res.end(); });
       return;
     }
@@ -221,6 +227,7 @@ export async function startServer({
   const actualPort = http.address().port;
 
   return {
+    organizerKey,
     room: Object.assign(room, { machineTimeFor: (t) => t + roomNow.start }),
     httpUrl: `http://127.0.0.1:${actualPort}`,
     wsUrl: `ws://127.0.0.1:${actualPort}/ws`,
@@ -237,4 +244,5 @@ export async function startServer({
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const srv = await startServer();
   console.log(`Foxlight backend on ${srv.httpUrl} (beat ${srv.room.tempo().bpm} BPM)`);
+  if (!process.env.ORGANIZER_KEY) console.log(`ORGANIZER_KEY is not set; this run's organizer key is ${srv.organizerKey}`);
 }

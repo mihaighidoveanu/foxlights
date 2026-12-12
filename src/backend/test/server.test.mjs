@@ -71,3 +71,16 @@ test("heartbeat reaches connected phones on the configured interval", async () =
   assert.equal(typeof hb.roomTime, "number");
   ws.close();
 });
+
+test("without a configured organizer key, the default is random, not guessable", async () => {
+  const a = await startServer({ port: 0 });
+  const b = await startServer({ port: 0 });
+  try {
+    if (!process.env.ORGANIZER_KEY) {
+      assert.notEqual(a.organizerKey, b.organizerKey);
+      assert.notEqual(a.organizerKey, "local-organizer-key");
+      const res = await fetch(`${a.httpUrl}/api/organizer/settings`, { headers: { "X-Organizer-Key": "local-organizer-key" } });
+      assert.equal(res.status, 401);
+    }
+  } finally { await a.close(); await b.close(); }
+});

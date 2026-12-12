@@ -155,7 +155,9 @@ npm run backend     # node src/backend/server.mjs on :3000, a fixed 120 BPM beat
 npm run dev         # Vite on :5173, proxies /ws and /api to :3000
 ```
 
-The real backend runs on its own with a fixed beat, so it can stand in as the mock. Set `BPM=…` to change the start tempo and `STAGE_KEY=…` for the operator page. `http://localhost:3000/` serves a bare beat test page.
+The real backend runs on its own with a fixed beat, so it can stand in as the mock. Set `BPM=…` to change the start tempo, `STAGE_KEY=…` for the operator page and `ORGANIZER_KEY=…` for the organizer endpoints (without it, each run makes a random key and prints it). `http://localhost:3000/demo` serves a bare beat test page.
+
+**Deploy (Railway):** `Dockerfile.railway` builds the fan app and runs the backend with `STATIC_DIR` pointing at the build, so one service serves the fan page at `/`, the operator page at `/stage`, the API and the WebSocket. Set `STAGE_KEY` and `ORGANIZER_KEY` in Railway's variables.
 
 **Docker:** `Dockerfile.backend` copies the whole `src/backend` folder, since the backend is several files. Backend tests: `cd src/backend && npm test`.
 
