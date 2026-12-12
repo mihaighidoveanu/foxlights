@@ -52,7 +52,9 @@ test("a phone that says hello gets a welcome with the predetermined beat", async
 test("stage connection needs the right key", async () => {
   await assert.rejects(openSocket(`${srv.wsUrl}?role=stage&key=wrong`), (e) => e.status === 401);
   const ok = await openSocket(`${srv.wsUrl}?role=stage&key=test-key`);
-  const state = await nextMessage(ok, (m) => m.t === "room.state");
+  const statePromise = nextMessage(ok, (m) => m.t === "room.state");
+  ok.send(JSON.stringify({ t: "room.state" }));
+  const state = await statePromise;
   assert.equal(state.tempo.bpm, 120);
   ok.close();
 });

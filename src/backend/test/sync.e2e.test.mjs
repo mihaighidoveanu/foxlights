@@ -5,7 +5,7 @@ import { SimPhone } from "./helpers.mjs";
 import { tempoAt, beatTime, beatIndexAt } from "../src/beat.mjs";
 
 const PHONES = 40;
-const SPREAD_LIMIT_MS = 5;
+const SPREAD_LIMIT_MS = 30; // spec section 1: phones in one area within 30 ms
 
 let srv;
 before(async () => { srv = await startServer({ port: 0, bpm: 120, stageKey: "k", heartbeatMs: 60_000 }); });
@@ -31,7 +31,10 @@ test(`${PHONES} phones with wrong clocks and uneven delays flash each beat withi
   });
 
   await Promise.all(phones.map((p) => p.connect()));
-  await Promise.all(phones.map((p) => p.sync()));
+  // sync in small batches, as phones scanning a QR code arrive over seconds;
+  // 40 simultaneous bursts in one test process would mostly measure the test
+  // harness's own event-loop delays
+  for (let i = 0; i < phones.length; i += 5) await Promise.all(phones.slice(i, i + 5).map((p) => p.sync()));
   for (const p of phones) p.send({ t: "hello", zone: { c: "C", r: "M" } });
   await new Promise((r) => setTimeout(r, 400));
 

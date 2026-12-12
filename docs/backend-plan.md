@@ -59,8 +59,12 @@ All tests use `node --test` with no extra framework.
 | Reload with the same device id gets back the same area (7) | `room.test.mjs` |
 | Stage needs the key; fans can't fire cues (6) | `server.test.mjs` |
 | Heartbeat reaches every client every 15 s (5) | `room.test.mjs` |
-| **End to end:** 40 simulated phones with random clock offsets and uneven delays sync over real WebSockets, and their local fire times for the same beat agree within 5 ms on localhost (1) | `sync.e2e.test.mjs` |
+| **End to end:** 40 simulated phones with random clock offsets and uneven delays sync over real WebSockets, and their local fire times for the same beat agree within 30 ms, the spec target for one area (1) | `sync.e2e.test.mjs` |
 
 ## Out of scope for deliverable 1
 
 The beat laptop input, the show director, votes, areas and the editor are covered by later deliverables. Measuring on real phones is covered by `prep/07-test-plan.md`.
+
+## Merging with the frontend branch
+
+`Dockerfile.backend` on `frontend` copies only `server.mjs`. Once merged it needs to copy `src/backend/src/` too, or `COPY src/backend ./`. Run the tests with `npm test` in `src/backend`.

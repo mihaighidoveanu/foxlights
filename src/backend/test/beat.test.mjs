@@ -26,7 +26,8 @@ test("next bar line at or after a time", () => {
   assert.equal(nextBarAtOrAfter(t120, 1_000), 1_000);
   assert.equal(nextBarAtOrAfter(t120, 1_001), 3_000);
   assert.equal(nextBarAtOrAfter(t120, 5_000), 5_000);
-  assert.equal(nextBarAtOrAfter(t120, -500), -1_000);
+  assert.equal(nextBarAtOrAfter(t120, -500), 1_000);
+  assert.equal(nextBarAtOrAfter(t120, -1_000), -1_000);
 });
 
 test("tempoAt picks the segment in force at a time", () => {
