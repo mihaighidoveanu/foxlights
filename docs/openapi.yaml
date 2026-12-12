@@ -513,6 +513,7 @@ components:
         name: { type: string, maxLength: 80 }
         locate: { type: boolean, description: Phones find their area by location (needs place). Off indoors. }
         place: { oneOf: [{ $ref: "#/components/schemas/Place" }, { type: "null" }] }
+        cellM: { type: [number, "null"], minimum: 5, maximum: 200, default: 30, description: "With locate on: how far apart phone location can tell two people. rows = round(depthM / cellM), cols = round(widthM / cellM), 1-20; sent rows and cols are ignored. null indoors." }
         rows: { type: integer, minimum: 1, maximum: 20, description: Row 0 is by the stage }
         cols: { type: integer, minimum: 1, maximum: 20, description: Column 0 is on the crowd's left }
         areas:
@@ -535,8 +536,11 @@ components:
         name: { type: string }
         locate: { type: boolean }
         place: { oneOf: [{ $ref: "#/components/schemas/Place" }, { type: "null" }] }
+        cellM: { type: [number, "null"], description: How far apart location can tell people (null indoors) }
         rows: { type: integer }
         cols: { type: integer }
+        cellWidthM: { type: number, description: "Width of one square in metres (placed venues only)" }
+        cellDepthM: { type: number, description: "Depth of one square in metres (placed venues only)" }
         cells: { type: array, items: { type: array, items: { type: [string, "null"] } } }
     Showpiece:
       type: object

@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createVenue, BUILT_IN_VENUES, cellAt, cellCorner } from "../src/venue.mjs";
+import { createVenue, BUILT_IN_VENUES, cellAt, cellCorner, gridFor, DEFAULT_CELL_M } from "../src/venue.mjs";
 
 const square = (over = {}) => ({
   name: "Test field",
   locate: true,
-  place: { lat: 44.4, lng: 26.1, widthM: 100, depthM: 60, bearingDeg: 0 },
+  place: { lat: 44.4, lng: 26.1, widthM: 60, depthM: 90, bearingDeg: 0 }, // 30 m squares: 3 rows x 2 columns
   rows: 3,
   cols: 2,
   areas: [
@@ -58,8 +58,8 @@ test("the organizer saves a new venue; areas come from its grid squares", () => 
   assert.equal(front.name, "Front");
   assert.equal(front.landmark, "By the barrier");
   assert.deepEqual(front.map, { x: 0.5, y: 1 / 6 });
-  assert.equal(front.delayMs, 29, "10 m from the stage: sound takes ~29 ms");
-  assert.equal(v.area("back").delayMs, 146, "50 m from the stage");
+  assert.equal(front.delayMs, 44, "15 m from the stage: sound takes ~44 ms");
+  assert.equal(v.area("back").delayMs, 219, "75 m from the stage");
   assert.equal(v.resolve({ zone: { r: "F", c: "L" } }), null, "the 3 x 3 zone only applies to Hackstage hall");
   assert.deepEqual(v.publicVenue().cells, [["front", "front"], [null, null], ["back", "back"]]);
 });
@@ -91,8 +91,9 @@ test("bad venues are refused whole", () => {
   const v = createVenue();
   const n = v.venues().length;
   assert.throws(() => v.saveVenue(square({ name: "" })), /name/);
-  assert.throws(() => v.saveVenue(square({ rows: 0 })), /rows/);
-  assert.throws(() => v.saveVenue(square({ cols: 30 })), /cols/);
+  assert.throws(() => v.saveVenue(square({ locate: false, rows: 0 })), /rows/);
+  assert.throws(() => v.saveVenue(square({ locate: false, cols: 30 })), /cols/);
+  assert.throws(() => v.saveVenue(square({ cellM: 1 })), /cellM/);
   assert.throws(() => v.saveVenue(square({ areas: [] })), /at least one area/);
   assert.throws(() => v.saveVenue(square({ areas: [{ id: "a", name: "A", cells: [[5, 0]] }] })), /outside/);
   assert.throws(() => v.saveVenue(square({ areas: [{ id: "a", name: "A", cells: [[0, 0]] }, { id: "b", name: "B", cells: [[0, 0]] }] })), /two areas/);
@@ -124,5 +125,28 @@ test("grid corners map back onto the same squares", () => {
   for (let r = 0; r < 4; r += 1) for (let c = 0; c < 5; c += 1) {
     const a = cellCorner(place, grid, r + 0.5, c + 0.5);
     assert.deepEqual(cellAt(place, grid, a.lat, a.lng), [r, c]);
+  }
+});
+
+test("with location, the grid has one square per distance location can tell apart", () => {
+  assert.equal(DEFAULT_CELL_M, 30);
+  assert.deepEqual(gridFor({ widthM: 68, depthM: 100 }), { rows: 3, cols: 2 });
+  assert.deepEqual(gridFor({ widthM: 180, depthM: 150 }, 15), { rows: 10, cols: 12 });
+  assert.deepEqual(gridFor({ widthM: 3000, depthM: 10 }), { rows: 1, cols: 20 }, "at least 1, at most 20");
+  const v = createVenue();
+  const saved = v.saveVenue(square({ rows: 7, cols: 7, place: { lat: 44.4, lng: 26.1, widthM: 120, depthM: 60, bearingDeg: 0 },
+    areas: [{ id: "a", name: "All", cells: [[0, 0], [1, 3]] }] }));
+  assert.equal(saved.cellM, 30);
+  assert.deepEqual([saved.rows, saved.cols], [2, 4], "rows and columns come from the size, not the request");
+  const indoor = v.saveVenue(square({ locate: false, place: null, rows: 3, cols: 2 }));
+  assert.equal(indoor.cellM, null);
+  assert.deepEqual([indoor.rows, indoor.cols], [3, 2], "indoors the organizer picks them");
+  v.activate(saved.id);
+  const pub = v.publicVenue();
+  assert.equal(pub.cellM, 30);
+  assert.equal(pub.cellWidthM, 30);
+  assert.equal(pub.cellDepthM, 30);
+  for (const b of BUILT_IN_VENUES.filter((x) => x.locate)) {
+    assert.deepEqual({ rows: b.rows, cols: b.cols }, gridFor(b.place, b.cellM), b.id);
   }
 });

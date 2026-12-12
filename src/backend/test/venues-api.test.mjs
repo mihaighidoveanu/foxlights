@@ -15,7 +15,7 @@ const org = { "X-Organizer-Key": "org" };
 const field = {
   name: "Back garden",
   locate: true,
-  place: { lat: 44.4, lng: 26.1, widthM: 40, depthM: 30, bearingDeg: 90 },
+  place: { lat: 44.4, lng: 26.1, widthM: 60, depthM: 60, bearingDeg: 90 },
   rows: 2,
   cols: 2,
   areas: [
@@ -80,8 +80,8 @@ test("built-in venues are copied on save, and bad venues get a reason", async ()
   const copy = await res.json();
   assert.notEqual(copy.id, arena.id);
   assert.equal(copy.builtIn, false);
-  const bad = await call("POST", "/api/organizer/venues", { ...field, rows: 0 }, org);
+  const bad = await call("POST", "/api/organizer/venues", { ...field, cellM: 1 }, org);
   assert.equal(bad.status, 400);
-  assert.match((await bad.json()).error, /rows/);
+  assert.match((await bad.json()).error, /cellM/);
   assert.equal((await call("PUT", "/api/organizer/venues/active", { id: "nope" }, org)).status, 400);
 });

@@ -25,6 +25,14 @@ const SPEED_OF_SOUND = 343; // m/s: back areas light a little later, in step wit
 const M_PER_DEG = 111_320;
 const MAX_GRID = 20;
 const HACKSTAGE = "hackstage";
+/** How far apart phone location can tell two people, outdoors in a crowd: one grid square per this many metres. */
+export const DEFAULT_CELL_M = 30;
+
+/** The grid a placed venue gets: as many squares as location can tell apart across its width and depth. */
+export function gridFor(place, cellM = DEFAULT_CELL_M) {
+  const fit = (m) => Math.max(1, Math.min(MAX_GRID, Math.round(m / cellM)));
+  return { rows: fit(place.depthM), cols: fit(place.widthM) };
+}
 const DRAWN = "drawn";
 
 /** The grid square [row, col] under a location, or null outside the venue. */
@@ -70,33 +78,31 @@ export const BUILT_IN_VENUES = Object.freeze([
     name: "Arena Națională, Bucharest (pitch)",
     locate: true,
     place: { lat: 44.43735, lng: 26.15245, widthM: 68, depthM: 100, bearingDeg: 0 },
-    rows: 5,
-    cols: 4,
+    cellM: DEFAULT_CELL_M, // 3 rows x 2 columns
     areas: [
-      { id: "golden", name: "Golden circle", landmark: "Right at the barrier", cells: [[0, 1], [0, 2], [1, 1], [1, 2]] },
-      { id: "front-left", name: "Front left", landmark: "Under the left screen", cells: [[0, 0], [1, 0]] },
-      { id: "front-right", name: "Front right", landmark: "Under the right screen", cells: [[0, 3], [1, 3]] },
-      { id: "mid-left", name: "Middle left", landmark: "Left of the sound desk", cells: [[2, 0], [2, 1], [3, 0], [3, 1]] },
-      { id: "mid-right", name: "Middle right", landmark: "Right of the sound desk", cells: [[2, 2], [2, 3], [3, 2], [3, 3]] },
-      { id: "back", name: "Back of the pitch", landmark: "By the bars and toilets", cells: [[4, 0], [4, 1], [4, 2], [4, 3]] },
+      { id: "front-left", name: "Front left", landmark: "At the barrier, under the left screen", cells: [[0, 0]] },
+      { id: "front-right", name: "Front right", landmark: "At the barrier, under the right screen", cells: [[0, 1]] },
+      { id: "mid-left", name: "Middle left", landmark: "Left of the sound desk", cells: [[1, 0]] },
+      { id: "mid-right", name: "Middle right", landmark: "Right of the sound desk", cells: [[1, 1]] },
+      { id: "back-left", name: "Back left", landmark: "By the left bars", cells: [[2, 0]] },
+      { id: "back-right", name: "Back right", landmark: "By the right bars and toilets", cells: [[2, 1]] },
     ],
   },
   {
     id: "piata-constitutiei",
     name: "Piața Constituției, Bucharest",
     locate: true,
-    place: { lat: 44.4278, lng: 26.0880, widthM: 180, depthM: 150, bearingDeg: 200 },
-    rows: 5,
-    cols: 5,
+    place: { lat: 44.4302, lng: 26.0893, widthM: 180, depthM: 150, bearingDeg: 190 },
+    cellM: DEFAULT_CELL_M, // 5 rows x 6 columns
     areas: [
-      { id: "front", name: "Front of stage", landmark: "At the barrier, facing the Palace", cells: [[0, 1], [0, 2], [0, 3], [1, 1], [1, 2], [1, 3]] },
+      { id: "front", name: "Front of stage", landmark: "At the barrier, facing the Palace", cells: [[0, 1], [0, 2], [0, 3], [0, 4]] },
       { id: "left-wing", name: "Left wing", landmark: "Towards Izvor", cells: [[0, 0], [1, 0], [2, 0]] },
-      { id: "right-wing", name: "Right wing", landmark: "Towards Unirii", cells: [[0, 4], [1, 4], [2, 4]] },
-      { id: "centre", name: "Centre", landmark: "Around the sound desk", cells: [[2, 1], [2, 2], [2, 3]] },
-      { id: "back", name: "Back", landmark: "By the fountain and the food stands", cells: [[3, 0], [3, 1], [3, 2], [3, 3], [3, 4], [4, 0], [4, 1], [4, 2], [4, 3], [4, 4]] },
+      { id: "right-wing", name: "Right wing", landmark: "Towards Unirii", cells: [[0, 5], [1, 5], [2, 5]] },
+      { id: "centre", name: "Centre", landmark: "Around the sound desk", cells: [[1, 1], [1, 2], [1, 3], [1, 4], [2, 1], [2, 2], [2, 3], [2, 4]] },
+      { id: "back", name: "Back", landmark: "By the fountain and the food stands", cells: [3, 4].flatMap((r) => [0, 1, 2, 3, 4, 5].map((c) => [r, c])) },
     ],
   },
-].map((v) => ({ ...v, builtIn: true })));
+].map((v) => ({ ...v, ...(v.cellM ? gridFor(v.place, v.cellM) : {}), builtIn: true })));
 
 function checkPlace(p) {
   const ok = p && typeof p === "object"
@@ -114,12 +120,19 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 function checkVenue(v) {
   if (!v || typeof v !== "object") throw new VenueError("The venue must be an object.");
   if (typeof v.name !== "string" || !v.name.trim() || v.name.length > 80) throw new VenueError("The venue needs a name (at most 80 characters).");
-  for (const k of ["rows", "cols"]) {
-    if (!Number.isInteger(v[k]) || v[k] < 1 || v[k] > MAX_GRID) throw new VenueError(`${k} must be 1-${MAX_GRID}.`);
-  }
   const locate = Boolean(v.locate);
   const place = v.place == null ? null : checkPlace(v.place);
   if (locate && !place) throw new VenueError("Put the venue in its place on the map before phones can find their area by location.");
+  // with location, the squares are as small as location can tell people apart; without, the organizer picks rows and columns
+  let cellM = null;
+  if (locate) {
+    cellM = v.cellM ?? DEFAULT_CELL_M;
+    if (!Number.isFinite(cellM) || cellM < 5 || cellM > 200) throw new VenueError("cellM (how far apart location can tell people) must be 5-200 m.");
+    Object.assign(v = { ...v }, gridFor(place, cellM));
+  }
+  for (const k of ["rows", "cols"]) {
+    if (!Number.isInteger(v[k]) || v[k] < 1 || v[k] > MAX_GRID) throw new VenueError(`${k} must be 1-${MAX_GRID}.`);
+  }
   if (!Array.isArray(v.areas) || v.areas.length === 0 || v.areas.length > 100) throw new VenueError("Make at least one area (at most 100).");
   const taken = new Map();
   const areas = v.areas.map((a) => {
@@ -146,7 +159,7 @@ function checkVenue(v) {
     };
   });
   if (new Set(areas.map((a) => a.id)).size !== areas.length) throw new VenueError("Area ids must be unique.");
-  return { name: v.name.trim(), locate, place, rows: v.rows, cols: v.cols, areas };
+  return { name: v.name.trim(), locate, place, cellM, rows: v.rows, cols: v.cols, areas };
 }
 
 /** An area from the old drawn-areas list (outline in lat/lng, map point, own delay). */
@@ -254,7 +267,8 @@ export function createVenue() {
       const v = active();
       const cells = Array.from({ length: v.rows }, () => Array(v.cols).fill(null));
       for (const a of v.areas) for (const [r, c] of a.cells) cells[r][c] = a.id;
-      return { id: v.id, name: v.name, locate: v.locate, place: v.place && { ...v.place }, rows: v.rows, cols: v.cols, cells };
+      const size = v.place ? { cellWidthM: v.place.widthM / v.cols, cellDepthM: v.place.depthM / v.rows } : {};
+      return { id: v.id, name: v.name, locate: v.locate, place: v.place && { ...v.place }, cellM: v.cellM ?? null, rows: v.rows, cols: v.cols, ...size, cells };
     },
     /** Save a venue; a built-in or new one becomes a new custom venue. Returns the saved venue. */
     saveVenue(input, id) {

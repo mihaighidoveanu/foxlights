@@ -6,6 +6,8 @@ import "leaflet/dist/leaflet.css";
 const COLORS = ["#7cf5c4", "#ff7ac6", "#6fd3ff", "#ffe66d", "#ffb38a", "#b9a7ff", "#a3e635", "#ff8f9c", "#8ef0ff", "#f0abfc"];
 const M_PER_DEG = 111_320;
 const DEFAULT_SIZE = { widthM: 60, depthM: 40, bearingDeg: 0 };
+const CELL_M = 30; // how far apart phone location can tell two people outdoors (the server's default too)
+const MAX_GRID = 20;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const $ = (id) => document.getElementById(id);
@@ -50,6 +52,8 @@ const TEMPLATE = `
             <label>Width <span class="hint2" id="vWidthTxt"></span><input type="range" id="vWidth" min="10" max="600" step="5"></label>
             <label>Depth, from the stage back <span class="hint2" id="vDepthTxt"></span><input type="range" id="vDepth" min="10" max="600" step="5"></label>
             <label>Turn <span class="hint2" id="vTurnTxt"></span><input type="range" id="vTurn" min="0" max="359" step="1"></label>
+            <label>One square every <span class="hint2" id="vCellTxt"></span><input type="range" id="vCell" min="10" max="100" step="5">
+              <span class="hint2">How far apart phone location can tell two people. About 30 m in an outdoor crowd; the grid follows it.</span></label>
           </div>
         </div>
       </form>
@@ -57,6 +61,7 @@ const TEMPLATE = `
     <aside class="card">
       <h2>Areas</h2>
       <p class="note">Pick an area, then click or drag across squares to paint it. The stage is at the top.</p>
+      <p class="note" id="vSizeNote"></p>
       <div class="v-size">
         <label>Rows<select id="vRows"></select></label>
         <label>Columns<select id="vCols"></select></label>
@@ -209,6 +214,11 @@ export function setupVenues({ root, key, onChange = () => {} }) {
       ? "Fans tap once to share their location; the phone works out their area and only the area is sent. If it can't tell, they pick on the map."
       : "Fans pick their area on a small map of the venue. Best indoors, where phone location is not precise enough.";
     $("vRows").value = String(v.rows); $("vCols").value = String(v.cols);
+    $("vRows").disabled = $("vCols").disabled = Boolean(v.locate);
+    $("vCell").value = String(v.cellM || CELL_M); $("vCellTxt").textContent = `${v.cellM || CELL_M} m`;
+    $("vSizeNote").textContent = v.locate && v.place
+      ? `${v.rows} × ${v.cols} squares, each about ${Math.round(v.place.depthM / v.rows)} × ${Math.round(v.place.widthM / v.cols)} m: as fine as phone location can tell people apart.`
+      : "";
     const p = v.place || DEFAULT_SIZE;
     $("vWidth").value = String(p.widthM); $("vWidthTxt").textContent = `${Math.round(p.widthM)} m`;
     $("vDepth").value = String(p.depthM); $("vDepthTxt").textContent = `${Math.round(p.depthM)} m`;
@@ -254,6 +264,24 @@ export function setupVenues({ root, key, onChange = () => {} }) {
     }; });
   }
 
+  /** With location on, the grid follows the venue's size and how precise location is; squares outside it are let go. */
+  function regrid() {
+    if (!draft.locate || !draft.place) return;
+    const cell = draft.cellM || (draft.cellM = CELL_M);
+    const fit = (m) => Math.max(1, Math.min(MAX_GRID, Math.round(m / cell)));
+    const rows = fit(draft.place.depthM), cols = fit(draft.place.widthM);
+    if (rows === draft.rows && cols === draft.cols) return;
+    // keep the painting where it was on the ground: each new square takes the area under its middle
+    for (const a of draft.areas) {
+      const old = new Set(a.cells.map(([r, c]) => `${r},${c}`));
+      a.cells = [];
+      for (let r = 0; r < rows; r += 1) for (let c = 0; c < cols; c += 1) {
+        if (old.has(`${Math.floor(((r + 0.5) / rows) * draft.rows)},${Math.floor(((c + 0.5) / cols) * draft.cols)}`)) a.cells.push([r, c]);
+      }
+    }
+    draft.rows = rows; draft.cols = cols;
+  }
+
   function renderAll(fit = false) { renderList(); renderForm(); renderGrid(); renderAreas(); drawMap(fit); }
   function touched(form = true) { dirty = true; if (form) renderForm(); else { $("vSave").disabled = false; renderForm(); } }
 
@@ -285,7 +313,7 @@ export function setupVenues({ root, key, onChange = () => {} }) {
   $("vLocate").onchange = () => {
     draft.locate = $("vLocate").checked;
     if (draft.locate && !draft.place) placeAt(map.getCenter());
-    touched(); renderForm();
+    regrid(); touched(); renderGrid(); renderAreas();
     if (draft.locate) { map.invalidateSize(); drawMap(true); }
   };
   const resize = (dim, n) => {
@@ -297,13 +325,21 @@ export function setupVenues({ root, key, onChange = () => {} }) {
   $("vCols").onchange = () => resize("cols", Number($("vCols").value));
   const slider = (id, field) => { $(id).oninput = () => {
     if (!draft.place) placeAt(map.getCenter());
-    draft.place[field] = Number($(id).value); touched(); drawMap();
+    draft.place[field] = Number($(id).value);
+    const before = `${draft.rows}x${draft.cols}`;
+    regrid(); touched();
+    if (`${draft.rows}x${draft.cols}` !== before) { renderGrid(); renderAreas(); }
+    drawMap();
   }; };
   slider("vWidth", "widthM"); slider("vDepth", "depthM"); slider("vTurn", "bearingDeg");
+  $("vCell").oninput = () => {
+    draft.cellM = Number($("vCell").value);
+    regrid(); touched(); renderGrid(); renderAreas(); drawMap();
+  };
 
   function placeAt(latlng) {
     draft.place = { ...(draft.place || DEFAULT_SIZE), lat: latlng.lat, lng: latlng.lng };
-    touched(); drawMap(true);
+    regrid(); touched(); renderGrid(); renderAreas(); drawMap(true);
   }
   $("vCentre").onclick = () => placeAt(map.getCenter());
   $("vHere").onclick = () => {
@@ -318,8 +354,8 @@ export function setupVenues({ root, key, onChange = () => {} }) {
 
   $("vNew").onclick = () => {
     if (dirty && !confirm("Leave this venue without saving your changes?")) return;
-    draft = { id: null, name: "New venue", builtIn: false, locate: true, place: null, rows: 4, cols: 4,
-      areas: [{ id: "front", name: "Front", landmark: "", cells: [[0, 0], [0, 1], [0, 2], [0, 3]] }, { id: "back", name: "Back", landmark: "", cells: [] }] };
+    draft = { id: null, name: "New venue", builtIn: false, locate: true, place: null, cellM: CELL_M, rows: 2, cols: 2,
+      areas: [{ id: "front", name: "Front", landmark: "", cells: [[0, 0], [0, 1]] }, { id: "back", name: "Back", landmark: "", cells: [] }] };
     brush = "back"; dirty = true;
     placeAt(map.getCenter());
     status("Move the venue onto the place, then paint the areas.");
@@ -327,7 +363,7 @@ export function setupVenues({ root, key, onChange = () => {} }) {
   };
 
   async function save() {
-    const body = { name: draft.name, locate: draft.locate, place: draft.place, rows: draft.rows, cols: draft.cols,
+    const body = { name: draft.name, locate: draft.locate, place: draft.place, ...(draft.locate ? { cellM: draft.cellM || CELL_M } : {}), rows: draft.rows, cols: draft.cols,
       areas: draft.areas.map((a) => ({ id: a.id, name: a.name, landmark: a.landmark || "", cells: a.cells, ...(a.color ? { color: a.color } : {}) })) };
     const wasBuiltIn = draft.builtIn;
     const saved = draft.id ? await api(`/api/organizer/venues/${encodeURIComponent(draft.id)}`, "PUT", body) : await api("/api/organizer/venues", "POST", body);
