@@ -19,6 +19,7 @@ export class PatternError extends Error {}
 export const MAX_MOVES = 24;
 export const MAX_BEATS = 32; // one phrase of 8 bars in 4/4
 export const MAX_POINTS = 240;
+export const MAX_TRAIL = 16; // beats a light can linger after it passes, long enough for a slow wave
 export const STEP_BEATS = 0.25; // phones change light at most four times a beat
 const COLOR = /^#[\da-f]{6}$/i;
 const BURST_GROW_BEATS = 1; // a burst opens to its full size over one beat
@@ -34,7 +35,7 @@ export function checkMoves(input) {
     if (typeof m.color !== "string" || !COLOR.test(m.color)) throw new PatternError(`Move ${n} needs a colour.`);
     if (!inRange(m.at, 0, MAX_BEATS)) throw new PatternError(`Move ${n} must start within the ${MAX_BEATS} beats of a pattern.`);
     if (!inRange(m.size, 0.05, 0.6)) throw new PatternError(`Move ${n}: size must be from 0.05 to 0.6 of the crowd.`);
-    if (!inRange(m.trail, 0, 4)) throw new PatternError(`Move ${n}: the trail must be 0 to 4 beats.`);
+    if (!inRange(m.trail, 0, MAX_TRAIL)) throw new PatternError(`Move ${n}: the trail must be 0 to ${MAX_TRAIL} beats.`);
     if (!Array.isArray(m.path) || m.path.length < 1 || m.path.length > MAX_POINTS) throw new PatternError(`Move ${n} needs 1 to ${MAX_POINTS} points.`);
     let last = 0;
     const path = m.path.map((p) => {

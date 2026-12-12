@@ -11,6 +11,7 @@
  */
 
 import { checkMoves, PatternError } from "./patterns.mjs";
+import { presetMoves } from "./pattern-presets.mjs";
 
 export class ShowpieceError extends Error {}
 
@@ -20,8 +21,9 @@ const MAX = 24;
 const PER_BRAND = 5;
 
 export const DEFAULT_SHOWPIECES = Object.freeze([
-  { id: "fireworks", label: "Fireworks", icon: "\u{1F386}", colors: ["#FF6A3D", "#FFD23D"], beats: 1, brightness: 1, energy: 0.9, feel: "epic", on: true },
-  { id: "ocean", label: "Ocean", icon: "\u{1F30A}", colors: ["#2D7FF9", "#38D6C4"], beats: 2, brightness: 0.6, energy: 0.5, feel: null, on: true },
+  // Fireworks and Ocean move across the crowd, made only of what the pattern creator offers (pattern-presets.mjs)
+  { id: "fireworks", label: "Fireworks", icon: "\u{1F386}", colors: ["#FF6A3D", "#FFD23D"], beats: 1, brightness: 1, energy: 0.9, feel: "epic", on: true, moves: presetMoves("fireworks", ["#FF6A3D", "#FFD23D"]) },
+  { id: "ocean", label: "Ocean", icon: "\u{1F30A}", colors: ["#2D7FF9", "#38D6C4"], beats: 2, brightness: 0.6, energy: 0.5, feel: null, on: true, moves: presetMoves("ocean", ["#2D7FF9", "#38D6C4"]) },
   { id: "lighters", label: "Lighters", icon: "\u{1F525}", colors: ["#FFC857"], beats: 4, brightness: 0.5, energy: 0.2, feel: "tender", on: true },
 ].map((s) => Object.freeze({ ...s, brand: null, brandId: null, status: "approved", colors: Object.freeze(s.colors) })));
 
@@ -66,9 +68,9 @@ function check(input, id) {
 }
 
 export function createShowpieces() {
-  let list = DEFAULT_SHOWPIECES.map((s) => ({ ...s, colors: [...s.colors] }));
   let count = 0;
   const copy = (s) => ({ ...s, colors: [...s.colors], ...(s.moves ? { moves: s.moves.map((m) => ({ ...m, path: m.path.map((p) => ({ ...p })) })) } : {}) });
+  let list = DEFAULT_SHOWPIECES.map(copy);
   const enabled = () => list.filter((s) => s.on && s.status === "approved");
 
   const atLeastTwo = (after) => {

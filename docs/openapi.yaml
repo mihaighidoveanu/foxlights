@@ -650,7 +650,7 @@ components:
               color: { type: string, pattern: "^#[0-9A-Fa-f]{6}$" }
               at: { type: number, minimum: 0, maximum: 32, description: Beat the move starts on }
               size: { type: number, minimum: 0.05, maximum: 0.6, description: Radius of its light, as a share of the crowd }
-              trail: { type: number, minimum: 0, maximum: 4, description: Beats its light takes to fade behind it }
+              trail: { type: number, minimum: 0, maximum: 16, description: Beats its light takes to fade behind it }
               path: { type: array, minItems: 1, maxItems: 240, description: "One point = a burst", items: { type: object, properties: { t: { type: number }, x: { type: number }, y: { type: number } } } }
     Brand:
       type: object

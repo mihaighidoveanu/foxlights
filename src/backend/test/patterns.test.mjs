@@ -102,3 +102,25 @@ test("when a pattern wins, each phone lights when the pattern passes its area", 
     await srv.close();
   }
 });
+
+test("the built-in Fireworks and Ocean are made only of what the pattern creator offers", async () => {
+  const { DEFAULT_SHOWPIECES } = await import("../src/showpieces.mjs");
+  const { SIZES, TRAILS } = await import("../src/pattern-presets.mjs");
+  const { checkMoves: check } = await import("../src/patterns.mjs");
+  const sizes = Object.values(SIZES);
+  for (const id of ["fireworks", "ocean"]) {
+    const piece = DEFAULT_SHOWPIECES.find((s) => s.id === id);
+    assert.ok(piece.moves.length > 1, `${id} moves across the crowd`);
+    check(piece.moves);
+    for (const m of piece.moves) {
+      assert.ok(sizes.includes(m.size), `${id}: size ${m.size} is one of the creator's`);
+      assert.ok(TRAILS.includes(m.trail), `${id}: trail ${m.trail} is one of the creator's`);
+    }
+  }
+});
+
+test("a trail can last up to 16 beats, long enough for a slow wave", () => {
+  const wave = { color: "#FFFFFF", at: 0, size: 0.35, trail: 16, path: [{ t: 0, x: 0.5, y: 0 }, { t: 8, x: 0.5, y: 1 }] };
+  assert.equal(checkMoves([wave]).length, 1);
+  assert.throws(() => checkMoves([{ ...wave, trail: 17 }]), PatternError);
+});

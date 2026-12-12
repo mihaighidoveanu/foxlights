@@ -171,13 +171,14 @@
               <select id="nSize"><option value="0.12">Small</option><option value="0.22" selected>Medium</option><option value="0.35">Large</option><option value="0.55">Huge</option></select>
             </label>
             <label>Trail
-              <select id="nTrail"><option value="0">None</option><option value="1" selected>1 beat</option><option value="2">2 beats</option><option value="4">4 beats</option></select>
+              <select id="nTrail"><option value="0">None</option><option value="1" selected>1 beat</option><option value="2">2 beats</option><option value="4">4 beats</option><option value="8">8 beats (2 bars)</option><option value="16">16 beats, stays lit like a wave</option></select>
             </label>
           </div>
           <div class="presets"><span class="note" style="margin:0;align-self:center">Or start from:</span>
             <button type="button" class="btn secondary" data-preset="wave">Wave from the stage</button>
             <button type="button" class="btn secondary" data-preset="sweep">Sweep left to right</button>
-            <button type="button" class="btn secondary" data-preset="fireworks">Three fireworks</button>
+            <button type="button" class="btn secondary" data-preset="fireworks">Fireworks</button>
+            <button type="button" class="btn secondary" data-preset="ocean">Ocean swells</button>
             <button type="button" class="btn secondary" data-preset="ripple">Ripple from the centre</button>
           </div>
           <div class="tl" id="timeline"></div>
@@ -237,6 +238,7 @@
 
 <script type="module">
 import { lightAt, lengthOf, MAX_BEATS } from "../backend/src/patterns.mjs";
+import { presetMoves, TRAILS } from "../backend/src/pattern-presets.mjs";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -399,20 +401,14 @@ cv.addEventListener("pointerup", finish);
 cv.addEventListener("pointercancel", finish);
 
 // ------------------------------------------------------------------ presets: ready-made moves, recorded the same way
-const line = (a, b, beats, n = 8) => Array.from({ length: n + 1 }, (_, i) => ({ t: r3(beats * i / n), x: r3(a.x + (b.x - a.x) * i / n), y: r3(a.y + (b.y - a.y) * i / n) }));
-const PRESETS = {
-  wave: () => [{ size: 0.3, trail: 1.5, path: line({ x: 0.5, y: 0 }, { x: 0.5, y: 1 }, 8) }],
-  sweep: () => [{ size: 0.3, trail: 1, path: line({ x: 0, y: 0.5 }, { x: 1, y: 0.5 }, 8) }],
-  fireworks: () => [{ size: 0.22, trail: 2, path: [{ t: 0, x: 0.25, y: 0.3 }] }, { size: 0.22, trail: 2, path: [{ t: 0, x: 0.75, y: 0.55 }], gap: 2 }, { size: 0.3, trail: 2, path: [{ t: 0, x: 0.5, y: 0.75 }], gap: 2 }],
-  ripple: () => [{ size: 0.15, trail: 1, path: [{ t: 0, x: 0.5, y: 0.5 }] }, { size: 0.35, trail: 1, path: [{ t: 0, x: 0.5, y: 0.5 }], gap: 1 }, { size: 0.6, trail: 2, path: [{ t: 0, x: 0.5, y: 0.5 }], gap: 1 }],
-};
+// the same ready-made patterns the built-in showpieces use (pattern-presets.mjs): your colour, and a lighter tint of it
+const tint = hex => "#" + [1, 3, 5].map(i => Math.round((parseInt(hex.slice(i, i + 2), 16) + 255) / 2).toString(16).padStart(2, "0")).join("").toUpperCase();
 document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => {
-  let at = nextStart();
-  for (const m of PRESETS[b.dataset.preset]()) {
+  const c = $("nColor").value.toUpperCase(), start = nextStart();
+  for (const m of presetMoves(b.dataset.preset, [c, tint(c)], { at: start })) {
     if (draft.moves.length >= 24) break;
-    at += m.gap || 0;
-    if (at + m.path.at(-1).t > MAX_BEATS) break;
-    draft.moves.push({ color: $("nColor").value.toUpperCase(), at, size: m.size, trail: m.trail, path: m.path });
+    if (m.at + m.path.at(-1).t > MAX_BEATS) continue;
+    draft.moves.push(m);
   }
   edited(); renderMoves(); setPlaying(true);
 });
@@ -429,6 +425,7 @@ function renderMoves() {
     <input type="color" value="${m.color}" data-i="${i}" data-k="color" aria-label="Colour of move ${i + 1}">
     <span class="what">${i + 1}. ${moveWords(m)}</span>
     <select class="hide-sm" data-i="${i}" data-k="size" aria-label="Size of move ${i + 1}">${[["0.12", "Small"], ["0.22", "Medium"], ["0.35", "Large"], ["0.55", "Huge"]].map(([v, n]) => `<option value="${v}"${Math.abs(m.size - v) < 0.04 ? " selected" : ""}>${n}</option>`).join("")}${[0.12, 0.22, 0.35, 0.55].some(v => Math.abs(m.size - v) < 0.04) ? "" : `<option value="${m.size}" selected>Custom</option>`}</select>
+    <select class="hide-sm" data-i="${i}" data-k="trail" aria-label="Trail of move ${i + 1}">${TRAILS.map(v => `<option value="${v}"${m.trail === v ? " selected" : ""}>${v ? `trail ${v}` : "no trail"}</option>`).join("")}${TRAILS.includes(m.trail) ? "" : `<option value="${m.trail}" selected>trail ${m.trail}</option>`}</select>
     <label class="hide-sm" style="display:flex;gap:4px;align-items:center;font-weight:500;color:var(--dim)">beat<input type="number" min="1" max="${MAX_BEATS}" step="0.5" value="${m.at + 1}" data-i="${i}" data-k="at" aria-label="Start beat of move ${i + 1}"></label>
     <button type="button" class="x" data-del="${i}" aria-label="Remove move ${i + 1}">&times;</button>
   </div>`).join("") || '<p class="note" style="margin:0">No moves yet. Drag across the crowd above, or start from a ready-made one.</p>';
@@ -436,6 +433,7 @@ function renderMoves() {
     const m = draft.moves[+x.dataset.i], k = x.dataset.k;
     if (k === "color") m.color = x.value.toUpperCase();
     if (k === "size") m.size = Number(x.value);
+    if (k === "trail") m.trail = Number(x.value);
     if (k === "at") m.at = Math.max(0, Math.min(MAX_BEATS - m.path.at(-1).t, Number(x.value) - 1));
     edited(); renderMoves();
   });
