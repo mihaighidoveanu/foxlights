@@ -105,3 +105,32 @@ test("unknown API routes get a JSON 404", async () => {
   assert.equal(res.status, 404);
   assert.equal(typeof (await res.json()).error, "string");
 });
+
+test("POST /api/stage/analysis: the beat laptop moves the beat; needs the stage key; bad input is a 400", async () => {
+  assert.equal((await call("POST", "/api/stage/analysis", { bpm: 126, downbeatAt: 0 })).status, 401);
+  // an earlier test set the tempo by hand, which overrides the music until the operator asks to follow it again
+  srv.room.handleMessage({ role: "stage", send() {} }, { t: "tempo.follow" });
+  const now = srv.room.roomNow();
+  const res = await call("POST", "/api/stage/analysis", { bpm: 126, downbeatAt: now, mood: { energy: 0.7, brightness: 0.4 } }, stage);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.tempo.bpm, 126);
+  assert.deepEqual(body.music.mood, { energy: 0.7, brightness: 0.4 });
+  assert.equal(srv.room.tempoAt(now + 10_000).bpm, 126);
+  for (const bad of [{ bpm: "fast", downbeatAt: now }, { bpm: 126 }, { bpm: 126, downbeatAt: now, section: "chorus" }, { mood: { energy: "high" } }]) {
+    assert.equal((await call("POST", "/api/stage/analysis", bad, stage)).status, 400, JSON.stringify(bad));
+  }
+});
+
+test("POST /api/stage/analysis keeps the mood's palette and feeling, and the AI's picks", async () => {
+  const body = { mood: { energy: 0.8, brightness: 0.6, palette: ["#451f7c", "#722699", "#b52db4"], feeling: "dark" },
+    picks: [{ id: "fireworks", color: "#b52db4", speed: 0.8, intensity: 0.9 }, { id: "lighters", color: "#722699", speed: 0.8, intensity: 0.9 }] };
+  const res = await call("POST", "/api/stage/analysis", body, stage);
+  assert.equal(res.status, 200);
+  const { music } = await res.json();
+  assert.deepEqual(music.mood, body.mood);
+  assert.deepEqual(music.picks, body.picks);
+  for (const bad of [{ mood: { energy: 0.5, brightness: 0.5, palette: ["red"] } }, { mood: { energy: 0.5, brightness: 0.5, feeling: 7 } }]) {
+    assert.equal((await call("POST", "/api/stage/analysis", bad, stage)).status, 400, JSON.stringify(bad));
+  }
+});

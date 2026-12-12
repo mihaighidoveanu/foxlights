@@ -106,6 +106,7 @@ export async function startServer({
       }
       if (method === "POST" && pathname === "/api/stage/cues") return [201, room.fireCue(await readBody(req))];
       if (method === "POST" && pathname === "/api/stage/tempo") return [200, room.setTempo((await readBody(req)).bpm)];
+      if (method === "POST" && pathname === "/api/stage/analysis") return [200, room.receiveAnalysis(await readBody(req))];
       if (method === "POST" && pathname === "/api/stage/blackout") return [201, room.blackout()];
       if (method === "POST" && pathname === "/api/stage/calm") {
         const cue = room.setCalm(Boolean((await readBody(req)).on));

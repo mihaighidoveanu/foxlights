@@ -36,7 +36,7 @@ There is one Node 20 process, with `ws` as its only dependency. All state is in 
    - `bpm` and `downbeatAt` move the beat to the music, starting on one of the music's bar lines at least 1.5 s ahead. Small differences (under 0.5 BPM and 20 ms) are ignored, so the beat doesn't jitter.
    - `picks` are the AI's two showpieces with their colour, speed and intensity; `nextBreakdownAt` is its predicted breakdown. The vote uses both.
    - If no analysis arrives for 4 s, every phone eases into a calm glow until it returns.
-   - **Done:** the hook and its tests. **Still open:** the analysis program itself (which AI model; being researched), and how it reaches the hook. If it runs on the same machine as the server it calls the hook directly. If not, a private link (for example a local socket) forwards it; that link is not part of the phone API.
+   - **Done:** the hook and its tests; the stage socket's `analysis` message and `POST /api/stage/analysis` (checked input) reach it; the laptop program in `src/laptop` (Python, AI beat model Beat This! small) finds tempo and bar lines live and sends them. **Still open:** mood, sections, predicted breakdown and the AI's picks from the laptop.
    - Tap tempo from the operator overrides it for songs with no clear beat. Done.
 3. **The show director.** It maps song sections to patterns (groove: heartbeat, build-up: sparkle, drop: blackout then white, breakdown: wave) and mood to palettes, changing on phrase lines. Not started; it only needs the hook above and cues.
 4. **Votes.** Done: organizer timer, about 10 s of listening first, two showpieces from the AI's picks (or from the mood), changeable until 10 s before the showpiece plays, per-area glow, the winner played as a showpiece cue for one phrase.

@@ -312,6 +312,31 @@ paths:
                   tempo: { oneOf: [{ $ref: "#/components/schemas/Tempo" }, { type: "null" }] }
         "401": { $ref: "#/components/responses/Error" }
 
+  /api/stage/analysis:
+    post:
+      tags: [Operator]
+      summary: The beat laptop's analysis of the live music
+      description: Sent by the beat laptop about once a bar (it may use the stage socket's `analysis` message instead). `bpm` and `downbeatAt` move the beat onto the music, starting on one of its bar lines at least 1.5 s ahead; small differences are ignored. All fields are optional, but `bpm` and `downbeatAt` come together.
+      security: [{ stageKey: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bpm: { type: number, description: Tempo the laptop hears }
+                downbeatAt: { type: number, description: Room time (ms) of one of the music's bar lines }
+                mood: { type: object, properties: { energy: { type: number, minimum: 0, maximum: 1 }, brightness: { type: number, minimum: 0, maximum: 1 }, palette: { type: array, maxItems: 5, items: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }, description: Colours for the everyday show }, feeling: { type: string, description: 'How the music feels, from the on-laptop AI (joyful, epic, dark, calm, tender)' } } }
+                section: { type: string, enum: [intro, groove, buildup, drop, breakdown] }
+                nextBreakdownAt: { type: number, description: Predicted room time of the next breakdown }
+                picks: { type: array, maxItems: 3, items: { type: object, properties: { id: { type: string, enum: [fireworks, ocean, lighters] }, color: { type: string }, speed: { type: number }, intensity: { type: number } } }, description: The two showpieces the next vote offers, tailored to the music }
+      responses:
+        "200":
+          description: The beat after the change, and what the show knows about the music
+          content: { application/json: { schema: { type: object, properties: { tempo: { $ref: "#/components/schemas/Tempo" }, music: { type: object } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
   /api/organizer/venue:
     put:
       tags: [Organizer]
