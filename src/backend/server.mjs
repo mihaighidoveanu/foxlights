@@ -1,5 +1,9 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { extname, join, normalize, sep } from "node:path";
+
+const STATIC_DIR = process.env.STATIC_DIR ? normalize(process.env.STATIC_DIR) : null;
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2" };
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
 import { createRoomClock } from "./src/clock.mjs";
@@ -125,6 +129,20 @@ export async function startServer({
   const http = createServer((req, res) => {
     const receivedAt = roomNow();
     const url = new URL(req.url ?? "/", "http://localhost");
+    if (req.method === "GET" && STATIC_DIR && !url.pathname.startsWith("/api/") && url.pathname !== "/demo") {
+      // deploy: serve the built fan app; unknown paths (e.g. /stage) fall back to index.html
+      const rel = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, "");
+      const file = join(STATIC_DIR, rel);
+      const send = (path) => readFile(path).then((body) => {
+        const type = MIME[extname(path)] ?? "application/octet-stream";
+        const cache = path.includes(`${sep}assets${sep}`) ? "public, max-age=31536000, immutable" : "no-store";
+        res.writeHead(200, { "Content-Type": type, "Cache-Control": cache });
+        res.end(body);
+      });
+      const safe = file.startsWith(STATIC_DIR) && rel !== "" ? file : join(STATIC_DIR, "index.html");
+      send(safe).catch(() => send(join(STATIC_DIR, "index.html"))).catch(() => { res.writeHead(404); res.end(); });
+      return;
+    }
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/demo")) {
       // test page for deliverable 1; the real fan app lives on the frontend branch
       readFile(fileURLToPath(new URL("./public/demo.html", import.meta.url))).then((html) => {
