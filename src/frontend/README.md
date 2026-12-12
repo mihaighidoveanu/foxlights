@@ -1,21 +1,45 @@
 # FoxLight frontend
 
-## Run with Docker
+## Run the temporary poll demo
 
-From the repository root, start the app and build the image with:
+From the repository root:
 
 ```bash
 bash initDocker.sh
 ```
 
-Open [http://localhost:8080](http://localhost:8080). Stop the container with
-`Ctrl+C`. The script also accepts `build`, `down`, or `logs`; `run` is an alias
-for the default `up` command.
+Open [http://localhost:8080](http://localhost:8080). The Compose setup starts the
+frontend and temporary in-memory poll API. Stop both with `Ctrl+C`; the script
+also accepts `build`, `down`, or `logs`.
 
-The image builds the Vite app and serves its static output through Nginx. HTTPS
-must be provided by a reverse proxy or hosting platform for browser APIs such as
-Screen Wake Lock and Web Share.
+The temporary API keeps an open poll when another client joins, starts a new poll
+after close, and loses all state on restart. It is for local testing and should be
+replaced by the event backend.
 
 ## Run with npm
 
-From the repository root, run `npm install` once and then `npm run dev`.
+Run `npm install` once from the repository root. Then run these commands in
+separate terminals:
+
+```bash
+npm run backend
+npm run dev
+```
+
+Vite proxies `/api` requests to the local API.
+
+The temporary API exposes `POST /api/poll/reinitialize`,
+`POST /api/poll/vote`, and `POST /api/poll/status`. Each poll lasts 15 seconds,
+accepts vote changes until close, then the winning option's color order drives
+an eight-second strobe before the next poll is initialized.
+
+Request bodies:
+- Reinitialize: `{ "voterId": "..." }`
+- Vote: `{ "pollId": "...", "voterId": "...", "optionIndex": 0 }`
+- Status: `{ "pollId": "...", "voterId": "..." }`
+
+Responses include the poll question/options, absolute vote counts, `closesAt`,
+`remainingMs`, `status`, `winnerIndex`, and `myVoteIndex`.
+
+HTTPS must be provided by a reverse proxy or hosting platform for browser APIs
+such as Screen Wake Lock and Web Share.
