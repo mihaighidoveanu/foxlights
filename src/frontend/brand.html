@@ -272,17 +272,18 @@ const VENUES = [
   { id: "hackstage", name: "Hackstage hall (indoors, 3 × 3 areas)", rows: 3, cols: 3 },
   { id: "arena", name: "Arena Națională pitch (68 × 100 m)", widthM: 68, depthM: 100 },
   { id: "piata", name: "Piața Constituției (180 × 150 m)", widthM: 180, depthM: 150 },
+  { id: "festival", name: "Open-air festival field (330 × 270 m)", widthM: 330, depthM: 270 },
   { id: "custom", name: "Another size…" },
 ];
 let eventVenue = null; // the venue the organizer has in use, when the server says
 $("vSize").innerHTML = VENUES.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join("");
-$("vSize").value = "piata";
+$("vSize").value = "festival"; // a big open-air crowd shows patterns best
 fetch("/api/venue").then(r => r.json()).then(b => {
   const v = b && b.venue;
   if (v && Number.isInteger(v.rows) && Number.isInteger(v.cols)) {
     eventVenue = v;
     $("vSize").insertAdjacentHTML("afterbegin", `<option value="event">This event: ${esc(v.name || "venue")} (${v.rows} × ${v.cols} squares)</option>`);
-    $("vSize").value = "event"; venueChanged();
+    if (v.rows * v.cols > 9) { $("vSize").value = "event"; venueChanged(); }
   }
 }).catch(() => {});
 const clampN = n => Math.max(1, Math.min(20, n));
@@ -356,7 +357,7 @@ function nextStart() {
   return Math.min(MAX_BEATS - 1, Math.ceil(last.at + last.path.at(-1).t));
 }
 cv.addEventListener("pointerdown", ev => {
-  if (draft.moves.length >= 8) { setStatus("A pattern has at most 8 moves. Remove one to record another.", true); return; }
+  if (draft.moves.length >= 24) { setStatus("A pattern has at most 24 moves. Remove one to record another.", true); return; }
   cv.setPointerCapture(ev.pointerId);
   const p = toCrowd(ev);
   rec = { t0: performance.now(), at: nextStart(), color: $("nColor").value.toUpperCase(), size: Number($("nSize").value), trail: Number($("nTrail").value), path: [{ t: 0, x: r3(p.x), y: r3(p.y) }], moved: 0 };
@@ -391,7 +392,7 @@ const PRESETS = {
 document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => {
   let at = nextStart();
   for (const m of PRESETS[b.dataset.preset]()) {
-    if (draft.moves.length >= 8) break;
+    if (draft.moves.length >= 24) break;
     at += m.gap || 0;
     if (at + m.path.at(-1).t > MAX_BEATS) break;
     draft.moves.push({ color: $("nColor").value.toUpperCase(), at, size: m.size, trail: m.trail, path: m.path });

@@ -19,7 +19,7 @@ test("moves are checked: colour, timing within one phrase, points on the crowd i
   assert.throws(() => checkMoves([{ ...wave, at: 30 }]), /runs past/);
   assert.throws(() => checkMoves([{ ...wave, path: [{ t: 2, x: 0, y: 0 }, { t: 1, x: 0, y: 0 }] }]), PatternError);
   assert.throws(() => checkMoves([{ ...wave, path: [{ t: 0, x: 1.5, y: 0 }] }]), PatternError);
-  assert.throws(() => checkMoves(Array(9).fill(wave)), PatternError);
+  assert.throws(() => checkMoves(Array(25).fill(wave)), PatternError);
 });
 
 test("a wave lights the front first and the back later, fading behind it", () => {

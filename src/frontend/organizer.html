@@ -940,8 +940,11 @@ $("brandForm").onsubmit = async e => {
 };
 
 // the preview phone: the draft at the show's tempo (120 BPM until the music is heard)
-let venueAreas = [];
-const loadVenue = () => fetch("/api/venue").then(r => r.json()).then(b => { if (b && Array.isArray(b.areas)) venueAreas = b.areas; }).catch(() => {});
+let venueAreas = [], venueGrid = null;
+const loadVenue = () => fetch("/api/venue").then(r => r.json()).then(b => {
+  if (b && Array.isArray(b.areas)) venueAreas = b.areas;
+  venueGrid = b && b.venue && Number.isInteger(b.venue.rows) && Number.isInteger(b.venue.cols) && b.venue.rows * b.venue.cols > 9 ? b.venue : null;
+}).catch(() => {});
 loadVenue(); setInterval(loadVenue, 10000);
 function drawCrowdPattern(now) {
   const c = $("dCrowd"), g = c.getContext("2d"), w = c.width, h = c.height, top = 40;
@@ -950,6 +953,17 @@ function drawCrowdPattern(now) {
   g.clearRect(0, 0, w, h);
   g.fillStyle = "#2a2540"; g.fillRect(w * 0.15, 10, w * 0.7, 22);
   g.fillStyle = "#dcd4ef"; g.font = "700 16px system-ui"; g.textAlign = "center"; g.fillText("STAGE", w / 2, 27);
+  if (venueGrid) {
+    // the venue's grid, square by square (squares outside its outline left out)
+    const { rows, cols, cells } = venueGrid, cw = (w - 20) / cols, chh = (h - top - 10) / rows;
+    for (let r = 0; r < rows; r += 1) for (let c = 0; c < cols; c += 1) {
+      if (Array.isArray(cells) && cells[r] && cells[r][c] == null) continue;
+      const { color, k } = lightAt(draft.moves, t, (c + 0.5) / cols, (r + 0.5) / rows);
+      g.fillStyle = color ? scaled(color, k * draft.brightness) : "#1b1828";
+      g.fillRect(10 + c * cw + 1.5, top + r * chh + 1.5, cw - 3, chh - 3);
+    }
+    return;
+  }
   for (const a of venueAreas) {
     const { color, k } = lightAt(draft.moves, t, a.map.x, a.map.y);
     const x = 20 + a.map.x * (w - 40), y = top + 20 + a.map.y * (h - top - 40);

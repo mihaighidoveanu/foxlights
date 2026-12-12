@@ -16,7 +16,7 @@
 
 export class PatternError extends Error {}
 
-export const MAX_MOVES = 8;
+export const MAX_MOVES = 24;
 export const MAX_BEATS = 32; // one phrase of 8 bars in 4/4
 export const MAX_POINTS = 240;
 export const STEP_BEATS = 0.25; // phones change light at most four times a beat

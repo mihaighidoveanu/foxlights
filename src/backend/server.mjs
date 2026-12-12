@@ -18,7 +18,7 @@ import { seedDemoBrands } from "./src/demo-brands.mjs";
  * Foxlight backend: one process, one room, state in memory.
  * Deliverable 1: phones sync to a predetermined beat set by configuration.
  */
-const PATTERN_BODY = 96_000; // a showpiece with a recorded crowd pattern (up to 8 moves of 240 points)
+const PATTERN_BODY = 256_000; // a showpiece with a recorded crowd pattern (up to 24 moves of 240 points)
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
