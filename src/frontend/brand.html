@@ -333,6 +333,7 @@ function hexScale(hex, k) {
 function drawGrid(t, live) {
   const g = grid(), r = crowdRect(), w = cv.clientWidth;
   ctx.clearRect(0, 0, w, cv.clientHeight);
+  if (r.w < 20 || r.h < 20) return; // not laid out yet
   ctx.fillStyle = "#2a2540"; ctx.beginPath(); ctx.roundRect(r.x + r.w * 0.15, 6, r.w * 0.7, STAGE_H - 12, 6); ctx.fill();
   ctx.fillStyle = "#dcd4ef"; ctx.font = "700 11px system-ui"; ctx.textAlign = "center"; ctx.fillText("STAGE", w / 2, STAGE_H / 2 + 4);
   const cw = r.w / g.cols, ch = r.h / g.rows, moves = live || draft.moves;
@@ -342,14 +343,14 @@ function drawGrid(t, live) {
     const x = (col + 0.5) / g.cols, y = (row + 0.5) / g.rows;
     const { color, k } = t == null ? { color: null, k: 0 } : lightAt(moves, t, x, y);
     ctx.fillStyle = color ? hexScale(color, k * draft.brightness) : "#1b1828";
-    ctx.beginPath(); ctx.roundRect(r.x + col * cw + 2, r.y + row * ch + 2, cw - 4, ch - 4, Math.min(8, cw / 6)); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(r.x + col * cw + 2, r.y + row * ch + 2, Math.max(1, cw - 4), Math.max(1, ch - 4), Math.max(0, Math.min(8, cw / 6))); ctx.fill();
     ctx.strokeStyle = "#ffffff14"; ctx.stroke();
   }
   if (t == null) { // not playing: show where each move goes, faintly
     ctx.lineCap = "round"; ctx.lineJoin = "round";
     for (const m of moves) {
       const pts = m.path.map(p => [r.x + p.x * r.w, r.y + p.y * r.h]);
-      ctx.strokeStyle = m.color + "99"; ctx.fillStyle = m.color + "66"; ctx.lineWidth = 3;
+      ctx.strokeStyle = m.color + "cc"; ctx.fillStyle = m.color + "88"; ctx.lineWidth = 4;
       if (pts.length < 2) { ctx.beginPath(); ctx.arc(pts[0][0], pts[0][1], Math.max(6, m.size * Math.min(r.w, r.h) * 0.5), 0, Math.PI * 2); ctx.fill(); continue; }
       ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
       const [ex, ey] = pts.at(-1); ctx.beginPath(); ctx.arc(ex, ey, 4, 0, Math.PI * 2); ctx.fillStyle = m.color; ctx.fill();
@@ -383,12 +384,16 @@ cv.addEventListener("pointermove", ev => {
   rec.moved += Math.hypot(p.x - last.x, p.y - last.y);
   rec.path.push({ t: r3(t), x: r3(p.x), y: r3(p.y) });
 });
-function finish() {
+function finish(ev) {
   if (!rec) return;
+  if (ev && ev.type === "pointerup") { // keep where the drag ended, even after a quick flick
+    const t = (performance.now() - rec.t0) / BEAT_MS, p = toCrowd(ev), last = rec.path.at(-1);
+    if (rec.at + t <= MAX_BEATS && t > last.t && (p.x !== last.x || p.y !== last.y)) { rec.moved += Math.hypot(p.x - last.x, p.y - last.y); rec.path.push({ t: r3(t), x: r3(p.x), y: r3(p.y) }); }
+  }
   const m = rec; rec = null; $("recTag").classList.remove("on");
   const path = m.moved < 0.03 ? [m.path[0]] : m.path.slice(0, 240); // a click is a burst
   draft.moves.push({ color: m.color, at: m.at, size: m.size, trail: m.trail, path });
-  edited(); renderMoves(); restart();
+  edited(); renderMoves(); setPlaying(true); // play it straight away, so you see what you drew
 }
 cv.addEventListener("pointerup", finish);
 cv.addEventListener("pointercancel", finish);
@@ -409,7 +414,7 @@ document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => {
     if (at + m.path.at(-1).t > MAX_BEATS) break;
     draft.moves.push({ color: $("nColor").value.toUpperCase(), at, size: m.size, trail: m.trail, path: m.path });
   }
-  edited(); renderMoves(); restart();
+  edited(); renderMoves(); setPlaying(true);
 });
 
 // ------------------------------------------------------------------ the list of moves and the timeline
@@ -446,7 +451,15 @@ function renderMoves() {
 $("clearBtn").onclick = () => { if (draft.moves.length && !confirm("Remove every move?")) return; draft.moves = []; edited(); renderMoves(); };
 // Preview plays the whole pattern once from the first beat, on the grid and on the fan's phone
 function setPlaying(on) { playing = on; $("playBtn").textContent = on ? "■ Stop preview" : "▶ Preview"; restart(); }
-$("playBtn").onclick = () => setPlaying(!playing);
+let hintTimer = 0;
+$("playBtn").onclick = () => {
+  if (!draft.moves.length) { // nothing to play yet: say so on the button itself
+    $("playBtn").textContent = "Draw on the crowd first"; clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => { if (!playing) $("playBtn").textContent = "▶ Preview"; }, 1800);
+    return;
+  }
+  setPlaying(!playing);
+};
 function restart() { playStart = performance.now(); }
 
 // ------------------------------------------------------------------ the kind of showpiece
@@ -543,7 +556,12 @@ $("dDelete").onclick = async () => {
 
 // ------------------------------------------------------------------ animation: the crowd grid and one fan's phone (the middle of the crowd)
 function frame(now) {
+  try { drawFrame(now); } catch (e) { console.error(e); } // one bad frame never stops the animation
+  requestAnimationFrame(frame);
+}
+function drawFrame(now) {
   if (kind === "move" && !$("pattBox").hidden) {
+    if (cv.clientWidth && Math.abs(cv.width - cv.clientWidth * (window.devicePixelRatio || 1)) > 1) sizeCanvas();
     let t = null, live = null;
     if (rec) {
       const s = (now - rec.t0) / BEAT_MS;
@@ -554,7 +572,6 @@ function frame(now) {
       t = (now - playStart) / BEAT_MS;
       if (t >= lengthOf(draft.moves)) { setPlaying(false); t = null; }
     } else if (playing) setPlaying(false);
-    $("playBtn").disabled = !draft.moves.length || Boolean(rec);
     $("playBtn").hidden = Boolean(rec);
     drawGrid(t, live);
     const head = $("tlHead"); if (head) head.style.left = t == null ? "-10px" : `calc(8px + ${t / MAX_BEATS} * (100% - 16px))`;
@@ -566,7 +583,6 @@ function frame(now) {
     $("dScreen").style.background = hexScale(draft.colors[n % draft.colors.length] || "#FFFFFF", i);
   }
   $("dCap").textContent = `${draft.icon || ""} ${draft.label || "Your showpiece"}`;
-  requestAnimationFrame(frame);
 }
 
 if (!KEY) gone();
