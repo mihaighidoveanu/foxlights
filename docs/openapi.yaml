@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Foxlight API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     REST interface between the Foxlight frontend (fan and operator pages) and the backend.
     All times are milliseconds on the server's room clock (0 when the server starts).
@@ -118,7 +118,7 @@ paths:
       responses:
         "200":
           description: Areas
-          content: { application/json: { schema: { type: object, properties: { areas: { type: array, items: { $ref: "#/components/schemas/VenueArea" } } } } } }
+          content: { application/json: { schema: { type: object, properties: { areas: { type: array, items: { $ref: "#/components/schemas/VenueArea" } }, venue: { $ref: "#/components/schemas/PublicVenue" } } } } }
 
   /api/show:
     get:
@@ -358,6 +358,55 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
 
+  /api/organizer/venues:
+    get:
+      tags: [Organizer]
+      summary: The venue library (built-in demo venues and the organizer's own) and which one is in use
+      security: [{ organizerKey: [] }]
+      responses:
+        "200": { description: Venues, content: { application/json: { schema: { type: object, properties: { activeId: { type: string }, venues: { type: array, items: { $ref: "#/components/schemas/Venue" } } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [Organizer]
+      summary: Save a new venue
+      security: [{ organizerKey: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Venue" } } } }
+      responses:
+        "201": { description: The saved venue, content: { application/json: { schema: { $ref: "#/components/schemas/Venue" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/organizer/venues/active:
+    put:
+      tags: [Organizer]
+      summary: Put a venue in use. Every socket gets { t, "venue", id }; phones whose area is gone lose it.
+      security: [{ organizerKey: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } } }
+      responses:
+        "200": { description: The venue in use, content: { application/json: { schema: { type: object, properties: { activeId: { type: string }, venue: { $ref: "#/components/schemas/PublicVenue" }, areas: { type: array, items: { $ref: "#/components/schemas/VenueArea" } } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/organizer/venues/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    put:
+      tags: [Organizer]
+      summary: Save changes to a venue. A built-in demo venue is not changed; the changes are saved as a new venue.
+      security: [{ organizerKey: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Venue" } } } }
+      responses:
+        "200": { description: The saved venue (a new id for a copy), content: { application/json: { schema: { $ref: "#/components/schemas/Venue" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [Organizer]
+      summary: Delete one of the organizer's venues (not a built-in one, not the one in use)
+      security: [{ organizerKey: [] }]
+      responses:
+        "200": { description: Deleted }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
   /api/organizer/settings:
     get:
       tags: [Organizer]
@@ -445,6 +494,50 @@ components:
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   schemas:
+    Place:
+      type: object
+      description: Where the venue's grid sits. The crowd faces bearingDeg (compass degrees) towards the stage.
+      required: [lat, lng, widthM, depthM, bearingDeg]
+      properties:
+        lat: { type: number }
+        lng: { type: number }
+        widthM: { type: number, minimum: 5, maximum: 3000 }
+        depthM: { type: number, minimum: 5, maximum: 3000, description: From the stage edge to the back }
+        bearingDeg: { type: number }
+    Venue:
+      type: object
+      required: [name, rows, cols, areas]
+      properties:
+        id: { type: string, readOnly: true }
+        builtIn: { type: boolean, readOnly: true }
+        name: { type: string, maxLength: 80 }
+        locate: { type: boolean, description: Phones find their area by location (needs place). Off indoors. }
+        place: { oneOf: [{ $ref: "#/components/schemas/Place" }, { type: "null" }] }
+        rows: { type: integer, minimum: 1, maximum: 20, description: Row 0 is by the stage }
+        cols: { type: integer, minimum: 1, maximum: 20, description: Column 0 is on the crowd's left }
+        areas:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [id, name, cells]
+            properties:
+              id: { type: string, pattern: "^[\\w-]{1,40}$" }
+              name: { type: string }
+              landmark: { type: string }
+              color: { type: string, description: "#rrggbb, optional" }
+              cells: { type: array, minItems: 1, items: { type: array, items: { type: integer }, minItems: 2, maxItems: 2 }, description: "[row, col] squares; a square belongs to at most one area" }
+    PublicVenue:
+      type: object
+      description: What phones need to place themselves. cells[row][col] is an area id, or null for a square with no area.
+      properties:
+        id: { type: string }
+        name: { type: string }
+        locate: { type: boolean }
+        place: { oneOf: [{ $ref: "#/components/schemas/Place" }, { type: "null" }] }
+        rows: { type: integer }
+        cols: { type: integer }
+        cells: { type: array, items: { type: array, items: { type: [string, "null"] } } }
     Showpiece:
       type: object
       required: [label, colors, beats, brightness, energy]

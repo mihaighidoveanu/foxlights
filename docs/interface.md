@@ -7,17 +7,19 @@ This is the contract between the fan and operator pages (frontend) and the serve
 | Need | REST call |
 |---|---|
 | Sync the clock | `GET /api/time?t0=…` |
-| The organizer's areas | `GET /api/venue`: names, landmarks, outlines for opt-in phone-side location matching, light delays |
+| The organizer's areas | `GET /api/venue`: the areas (names, landmarks, light delays) and the venue in use (`venue`: where it is, its grid, which area each square belongs to, and whether phones use location) |
 | Join or rejoin | `POST /api/fans` with an `areaId` (or the 3×3 `zone`, or nothing to skip) |
 | Change area | `PUT /api/fans/{deviceId}/area` |
 | What to show next | `GET /api/show` every second: beat grid, cues, and smooth beat fades for the next 2.5 s |
 | Vote | `POST /api/poll/reinitialize`, `/status`, `/vote` |
 | Operator | `GET /api/stage/state`, `POST /api/stage/cues` (whole crowd or chosen areas), `/tempo`, `/tap`, `/calm`, `/blackout`, `/analysis` (the beat laptop), with an `X-Stage-Key` header |
-| Organizer | `PUT /api/organizer/venue` (area editor), `GET`/`PUT /api/organizer/settings` (vote timer), `POST /api/organizer/votes` (start a vote now), `GET`/`POST /api/organizer/showpieces` and `PUT`/`DELETE /api/organizer/showpieces/{id}` (the pattern designer: the showpieces the AI picks two from for each vote), with an `X-Organizer-Key` header |
+| Organizer | `GET`/`POST /api/organizer/venues`, `PUT`/`DELETE /api/organizer/venues/{id}` and `PUT /api/organizer/venues/active` (the Venues tab: built-in demo venues and the organizer's own grids, one in use), `PUT /api/organizer/venue` (older drawn-areas editor), `GET`/`PUT /api/organizer/settings` (vote timer), `POST /api/organizer/votes` (start a vote now), `GET`/`POST /api/organizer/showpieces` and `PUT`/`DELETE /api/organizer/showpieces/{id}` (the pattern designer: the showpieces the AI picks two from for each vote), with an `X-Organizer-Key` header |
 
 **The beat laptop is not part of this API.** The organizer screen (`/organizer`) joins the stage socket as `/ws?role=organizer&key=ORGANIZER_KEY` and then sees and steers the room as the stage does. It hears the song through a cable from the mixer, and its analysis feeds the show inside the backend: tempo, mood, song sections, the AI's two showpiece picks, and the predicted breakdown. Phones only ever see the results, as tempo, cues and vote options. So the AI model can be chosen and swapped without touching the frontend. See [backend-plan.md](backend-plan.md).
 
-The fan page requests location only after the user taps **Use my location**. It matches coordinates against venue outlines in the browser and sends only the resulting area ID; denied, unavailable, or unmatched locations fall back to the manual zone picker.
+**Venues and areas.** A venue is a grid laid over the real place: a centre, a width and depth in metres, and the direction the crowd faces (towards the stage). Row 0 is by the stage, column 0 on the crowd's left. The organizer paints squares into named areas. Each area's light delay comes from its distance to the stage (sound travels about 343 m/s), so back areas light in step with the sound reaching them. Built-in demo venues are read-only: saving one makes a copy. Indoor venues have `locate: false`.
+
+The fan page asks for location only after the fan taps **Find my spot**. It turns the coordinates into a square, and the square into an area, in the browser, and sends only the area id. Near an edge (the phone's accuracy circle touches another area), outside the venue, or when location is denied, the venue map opens with the best guess picked. Skip means no area: whole-crowd effects only. When the venue in use changes, every socket gets `{ "t": "venue", "id": … }`; phones whose area is gone lose it and look again (or ask).
 
 The default fan pulse is black → white → black, synchronized to the room beat and the poll winner's rhythm. Calm mode starts enabled and is controlled only by the stage operator; phones receive the setting but cannot change it. An operator pulse cue (including the legacy strobe cue) sets the room's in-memory `operatorColor`; it overrides white until the operator resets it or the backend restarts. Reset also cancels active operator pulse cues.
 
