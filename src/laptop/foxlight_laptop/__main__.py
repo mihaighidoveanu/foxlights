@@ -9,9 +9,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import time
+from pathlib import Path
 
-from .grid import GridKeeper
-from .mood import combine, read_mood, smooth_feelings, to_analysis
+from .grid import GridKeeper, fit_grid
+from .mood import combine, read_mood, smooth_feelings, to_analysis, to_insight
 from .sources import FileSource, InputSource, Ring
 from .tracker import BeatTracker
 
@@ -63,7 +64,8 @@ async def main() -> None:
             continue
         n += 1
         t = time.monotonic()
-        grid = keeper.update(tracker.grid(audio, end), now=end)
+        heard, heard_bars = tracker.read(audio, end)
+        grid = keeper.update(fit_grid(heard, heard_bars), now=end)
         beat_ms = (time.monotonic() - t) * 1000
         if listener and n % FEEL_EVERY == 1:
             feelings.append(listener.read(audio, 22050))
@@ -79,6 +81,10 @@ async def main() -> None:
                 analysis["downbeatAt"] = round(link.clock.to_room_ms(grid.downbeat), 1)
             else:
                 analysis.pop("bpm", None)
+            analysis["insight"] = to_insight(
+                mood, heard=heard, heard_bars=heard_bars, bar_known=grid.downbeat_known if grid else None,
+                think_ms=(time.monotonic() - t) * 1000, source=Path(args.file).name if args.file else "live input",
+                to_room_ms=link.clock.to_room_ms)
             await link.send_analysis(analysis)
         print(line, flush=True)
 

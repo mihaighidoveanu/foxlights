@@ -102,3 +102,31 @@ test("the beat laptop can send its analysis over the stage socket; phones get th
   assert.match((await nextMessage(fan, (m) => m.t === "error")).error, /stage/i);
   laptop.close(); fan.close();
 });
+
+test("the organizer screen joins with the organizer key and hears the laptop's reading; phones don't", async () => {
+  const org = await startServer({ port: 0, bpm: 120, stageKey: "s-key", organizerKey: "o-key" });
+  try {
+    await assert.rejects(openSocket(`${org.wsUrl}?role=organizer&key=s-key`));
+    const screen = await openSocket(`${org.wsUrl}?role=organizer&key=o-key`);
+    const statePromise = nextMessage(screen, (m) => m.t === "room.state");
+    screen.send(JSON.stringify({ t: "room.state" }));
+    const state = await statePromise;
+    assert.equal(state.music.insight, null);
+    const fan = await openSocket(org.wsUrl);
+    const laptop = await openSocket(`${org.wsUrl}?role=stage&key=s-key`);
+    const insight = { feeling: "joyful", heard: [1, 2, 3] };
+    let fanGotMusic = false;
+    fan.on("message", (raw) => { if (JSON.parse(String(raw)).t === "music") fanGotMusic = true; });
+    const music = nextMessage(screen, (m) => m.t === "music");
+    laptop.send(JSON.stringify({ t: "analysis", mood: { energy: 0.6, brightness: 0.5, palette: ["#112233"] }, insight }));
+    const m = await music;
+    assert.deepEqual(m.insight, insight);
+    assert.deepEqual(m.mood.palette, ["#112233"]);
+    assert.equal(typeof m.lastAt, "number");
+    laptop.send(JSON.stringify({ t: "analysis", insight: "x".repeat(10) }));
+    assert.match((await nextMessage(laptop, (x) => x.t === "error")).error, /insight/);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(fanGotMusic, false);
+    for (const ws of [screen, fan, laptop]) ws.close();
+  } finally { await org.close(); }
+});

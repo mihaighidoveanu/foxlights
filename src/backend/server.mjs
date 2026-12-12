@@ -25,7 +25,7 @@ export async function startServer({
   bpm = Number(process.env.BPM ?? 120),
   stageKey = process.env.STAGE_KEY ?? "local-demo-key",
   // no guessable default: without ORGANIZER_KEY a random key is made and printed at startup
-  organizerKey = process.env.ORGANIZER_KEY || "local-org-key", //randomUUID(),
+  organizerKey = process.env.ORGANIZER_KEY || randomUUID(), // no guessable default: the organizer screen is on the internet
   staticDir = process.env.STATIC_DIR, // the built fan app (src/frontend/dist), served in deploys
   heartbeatMs = 15_000,
   lead = 1_500,
@@ -168,7 +168,7 @@ export async function startServer({
   http.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const role = url.searchParams.get("role");
-    if (url.pathname !== "/ws" || (role !== null && role !== "stage")) {
+    if (url.pathname !== "/ws" || (role !== null && role !== "stage" && role !== "organizer")) {
       socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
       return;
     }
@@ -176,7 +176,12 @@ export async function startServer({
       socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, role ?? "fan"));
+    if (role === "organizer" && url.searchParams.get("key") !== organizerKey) {
+      socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    // the organizer screen (/organizer.html) sees and steers the room as the stage does, with the organizer key
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, role === "organizer" ? "stage" : role ?? "fan"));
   });
 
   wss.on("connection", (ws, role) => {

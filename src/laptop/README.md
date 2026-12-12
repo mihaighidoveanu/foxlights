@@ -53,7 +53,13 @@ Steady songs, which is what bands and DJs play at a concert, track well. Music w
 
 Pick a song and press play. The browser plays it; once a second this computer runs the same beat AI and mood code as the live laptop on the music heard so far, and the page uses each answer only from the moment it arrives, so the delays you see are real. It shows one fan's phone (click anyone in the crowd), and the whole crowd with sliders for how many people are there, how many take part, and how many are exactly in sync (the rest run a little early or late). "Start a vote" opens a 10-second poll between the two showpieces the AI picks, with votes coming in and changing live; when it closes (or on "Apply crowd choice") the crowd plays the winner for 30 s, then the music takes over again. The crowd sliders are under "Crowd settings". `--songs DIR` uses another folder; `--no-feeling` skips the CLAP mood AI.
 
-## Live organizer view: the same screen, on the real show
+## At the show: the laptop listens, the organizer screen is on the server
+
+The laptop at the sound desk only listens (`python -m foxlight_laptop`, above): with each analysis it also sends its own reading (`insight`: the mood it named, the measurements, CLAP's feelings, the two picks and the beats it just heard, in room time). The backend keeps the latest one and passes it to the organizer screen, a web page on the server: `https://<server>/organizer` (or `/organizer.html`), opened with the organizer key. It shows the AI's mood and beat, the real crowd, the vote, and a clear warning when the laptop goes quiet; phones then carry on gently on the last beat in the AI's last colours. Phones never receive the `insight`.
+
+For a demo without a sound desk, the laptop plays a test song into itself: `python -m foxlight_laptop --file song.mp3 --play --server https://<server> --key STAGE_KEY`.
+
+## Live organizer view on the laptop (song picker)
 
 ```sh
 .venv/bin/python tools/organizer.py --server http://localhost:3000 --stage-key STAGE_KEY --organizer-key ORGANIZER_KEY

@@ -5,6 +5,10 @@ import { isPhoneDevice } from "./device";
 if (window.location.pathname === "/stage" || window.location.pathname === "/stage/") {
   void import("./stage");
 }
+// the organizer screen is a page of its own (public/organizer.html)
+if (window.location.pathname === "/organizer" || window.location.pathname === "/organizer/") {
+  window.location.replace(`/organizer.html${window.location.search}`);
+}
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("App root not found");

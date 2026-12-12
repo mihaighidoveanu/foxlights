@@ -21,6 +21,8 @@ const MIN_TAPS = 4;
 const OPERATOR_EFFECTS = new Set(["solid", "gradient", "pulse", "strobe", "glow"]);
 
 /** A request the room refuses (bad input): maps to HTTP 400 or a socket error. */
+const INSIGHT_MAX = 6_000;
+
 export class RoomError extends Error {}
 
 function hash(value) {
@@ -67,7 +69,7 @@ export function createRoom({
   let operatorCalm = null; // the running calm cue the operator turned on
   let sourceCalm = null;   // the calm cue started because the beat laptop went quiet
   let taps = [];
-  const music = { seen: false, lastAt: null, bpm: null, mood: null, section: null, picks: null, nextBreakdownAt: null };
+  const music = { seen: false, lastAt: null, bpm: null, mood: null, section: null, picks: null, nextBreakdownAt: null, insight: null };
 
   const send = (conn, msg) => conn.send(msg);
   const broadcast = (msg, role) => {
@@ -142,11 +144,11 @@ export function createRoom({
 
   /**
    * The AI's mood colours on the beat: one colour of its palette per bar, in
-   * turn, while the beat laptop is heard. null without a palette (white pulses).
+   * turn (the last ones heard, if the laptop drops). null without a palette (white pulses).
    */
   function moodColor(bar) {
     const palette = music.mood?.palette;
-    if (!music.seen || sourceCalm || !Array.isArray(palette) || !palette.length) return null;
+    if (!music.seen || !Array.isArray(palette) || !palette.length) return null; // if the laptop drops, phones keep its last colours
     return palette[((bar % palette.length) + palette.length) % palette.length];
   }
 
@@ -202,7 +204,7 @@ export function createRoom({
   const announceClients = () => broadcast({ t: "clients", clients: clientList() }, "stage");
 
   function roomState() {
-    return { t: "room.state", roomTime: roomNow(), tempo: tempo(), tempos: segments.map((s) => ({ ...s })), cues: activeCues(), clients: clientList(), calm: Boolean(operatorCalm || sourceCalm), operatorColor, operatorTempoOverride, seq };
+    return { t: "room.state", roomTime: roomNow(), tempo: tempo(), tempos: segments.map((s) => ({ ...s })), cues: activeCues(), clients: clientList(), calm: Boolean(operatorCalm || sourceCalm), operatorColor, operatorTempoOverride, music: musicView(), seq };
   }
 
   function checkAreas(areas) {
@@ -317,7 +319,7 @@ export function createRoom({
     const now = roomNow();
     music.seen = true;
     music.lastAt = now;
-    for (const k of ["mood", "section", "picks", "nextBreakdownAt"]) if (a[k] !== undefined) music[k] = a[k];
+    for (const k of ["mood", "section", "picks", "nextBreakdownAt", "insight"]) if (a[k] !== undefined) music[k] = a[k];
     if (sourceCalm) { endCalm(sourceCalm); sourceCalm = null; }
     if (!Number.isFinite(a.bpm) || !Number.isFinite(a.downbeatAt)) return;
     music.bpm = a.bpm;
@@ -374,9 +376,25 @@ export function createRoom({
       if (!Array.isArray(msg.picks) || msg.picks.length > 3) throw new RoomError("picks must be a list of up to 3 showpieces.");
       a.picks = msg.picks;
     }
+    if (has("insight")) {
+      // the laptop's own reading, for the organizer screen only (phones never see it)
+      let size = Infinity;
+      try { size = JSON.stringify(msg.insight).length; } catch { /* not JSON */ }
+      if (msg.insight === null || typeof msg.insight !== "object" || Array.isArray(msg.insight) || size > INSIGHT_MAX) {
+        throw new RoomError(`insight must be an object of at most ${INSIGHT_MAX} characters as JSON.`);
+      }
+      a.insight = msg.insight;
+    }
     applyAnalysis(a);
+    broadcast({ t: "music", ...musicView() }, "stage");
     const { bpm, mood, section, picks, nextBreakdownAt } = music;
     return { tempo: { ...tempoAt(segments, roomNow() + 60_000) }, music: { bpm, mood, section, picks, nextBreakdownAt } };
+  }
+
+  /** What the organizer screen shows of the music: the latest analysis, and when it arrived. */
+  function musicView() {
+    const { bpm, mood, section, picks, nextBreakdownAt, insight, lastAt } = music;
+    return { bpm, mood, section, picks, nextBreakdownAt, insight, lastAt, timeoutMs: sourceTimeoutMs };
   }
 
   /** If the beat laptop has gone quiet, ease every phone into a calm glow. */

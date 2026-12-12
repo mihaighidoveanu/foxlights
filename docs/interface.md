@@ -15,7 +15,7 @@ This is the contract between the fan and operator pages (frontend) and the serve
 | Operator | `GET /api/stage/state`, `POST /api/stage/cues` (whole crowd or chosen areas), `/tempo`, `/tap`, `/calm`, `/blackout`, `/analysis` (the beat laptop), with an `X-Stage-Key` header |
 | Organizer | `PUT /api/organizer/venue` (area editor), `GET`/`PUT /api/organizer/settings` (vote timer), `POST /api/organizer/votes` (start a vote now), with an `X-Organizer-Key` header |
 
-**The beat laptop is not part of this API.** It hears the song through a cable from the mixer, and its analysis feeds the show inside the backend: tempo, mood, song sections, the AI's two showpiece picks, and the predicted breakdown. Phones only ever see the results, as tempo, cues and vote options. So the AI model can be chosen and swapped without touching the frontend. See [backend-plan.md](backend-plan.md).
+**The beat laptop is not part of this API.** The organizer screen (`/organizer`) joins the stage socket as `/ws?role=organizer&key=ORGANIZER_KEY` and then sees and steers the room as the stage does. It hears the song through a cable from the mixer, and its analysis feeds the show inside the backend: tempo, mood, song sections, the AI's two showpiece picks, and the predicted breakdown. Phones only ever see the results, as tempo, cues and vote options. So the AI model can be chosen and swapped without touching the frontend. See [backend-plan.md](backend-plan.md).
 
 The fan page requests location only after the user taps **Use my location**. It matches coordinates against venue outlines in the browser and sends only the resulting area ID; denied, unavailable, or unmatched locations fall back to the manual zone picker.
 
@@ -112,8 +112,9 @@ The current frontend paints the latest running cue, with blackout first. Beat cu
 | stage → server | `blackout` | none | Broadcasts a `blackout` cue at once |
 | stage → server | `calm.set` | `on: boolean` | Stage-only control for calm mode; enabled by default |
 | stage → server | `tap` | optional `at` (room time) | One tap; from the 4th tap the tempo follows the taps and becomes a manual override |
-| stage → server | `analysis` | `bpm` + `downbeatAt` (room time), optional `mood`, `section`, `nextBreakdownAt`, `picks` | The beat laptop's reading of the music, about once a bar; same as `POST /api/stage/analysis` |
+| stage → server | `analysis` | `bpm` + `downbeatAt` (room time), optional `mood`, `section`, `nextBreakdownAt`, `picks`, `insight` (the laptop's own reading for the organizer screen, an object of at most 6000 characters) | The beat laptop's reading of the music, about once a bar; same as `POST /api/stage/analysis` |
 | server → stage | `room.state` | `roomTime`, `tempo`, `tempos`, `cues`, `clients: [{ cid, pixel, x, y, area }]`, `calm`, `operatorColor`, `operatorTempoOverride`, `seq` | On connect and on request |
+| server → stage | `music` | `bpm`, `mood`, `section`, `picks`, `nextBreakdownAt`, `insight`, `lastAt` (room time), `timeoutMs` | After each analysis; also in `room.state` as `music` |
 | server → stage | `clients` | `clients`, `seq` | When a phone joins, leaves or changes area |
 | server → stage | `cue`, `tempo`, `operator.color`, `operator.color.reset`, `heartbeat`, `error` | as for fans | |
 | server → stage | `tempo.mode` | `manual: boolean`, `seq` | Reports whether manual tempo overrides music analysis |

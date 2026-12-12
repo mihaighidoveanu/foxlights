@@ -369,3 +369,16 @@ test("beat pulses take the AI's mood colours, one per bar; the operator's colour
   room.handleMessage(fakeConn("stage"), { t: "cue.fire", fx: "pulse", dur: 1_000, p: { color: "#00ff00" } });
   assert.ok(room.showState().beats.every((b) => b.p.color === "#00ff00"));
 });
+
+test("if the beat laptop drops, phones keep its last mood colours under the calm glow", () => {
+  const clock = fakeClock();
+  const room = createRoom({ roomNow: clock.now, bpm: 120, lead: 1_500, sourceTimeoutMs: 4_000 });
+  const palette = ["#451f7c", "#722699", "#b52db4"];
+  room.applyAnalysis({ bpm: 120, downbeatAt: 0, mood: { energy: 0.5, brightness: 0.5, palette } });
+  clock.t = 20_000;
+  room.checkSource();
+  assert.ok(room.cues().some((c) => String(c.id).startsWith("calm-source")));
+  const beats = room.showState().beats;
+  assert.ok(beats.length > 0 && beats.every((b) => palette.includes(b.p.color)));
+  assert.equal(room.roomState().music.lastAt, 0);
+});

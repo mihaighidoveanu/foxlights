@@ -33,6 +33,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 import live  # noqa: E402  (the visualiser: its AI engine, sessions and song server)
 from foxlight_laptop.clock import ClockSync  # noqa: E402
+from foxlight_laptop.mood import to_insight  # noqa: E402
 
 POLL_EVERY_S = 0.5     # how often the page's vote counts refresh
 PING_EVERY_S = 2.0     # keep the room clock fresh
@@ -176,6 +177,7 @@ class OrganizerSession(live.Session):
     def __init__(self, engine, ws, show: Show):
         super().__init__(engine, ws)
         self.show = show
+        self.song_name = None
 
     def room_ms_of(self, song_s: float) -> float:
         """Room time (ms) of a moment in the song, from where the browser's playback is."""
@@ -210,11 +212,22 @@ class OrganizerSession(live.Session):
         if msg.get("grid"):
             analysis["bpm"] = round(msg["grid"]["bpm"], 2)
             analysis["downbeatAt"] = round(self.room_ms_of(msg["grid"]["downbeat"]), 1)
+        m = msg["mood"]
+        mood = type("M", (), {})()   # to_insight reads a Mood's fields; rebuild them from the page's copy
+        for k, v in {"mood": m["name"], "reason": m["reason"], "feeling_word": m["feelingWord"], "loudness": m["loudness"],
+                     "intensity": m["intensity"], "brightness": m["brightness"], "energy": m["energy"],
+                     "feelings": m["feelings"], "showpieces": m["showpieces"]}.items():
+            setattr(mood, k, v)
+        analysis["insight"] = to_insight(
+            mood, heard=msg["heard"], heard_bars=msg["heardBars"], bar_known=(msg.get("grid") or {}).get("barKnown"),
+            think_ms=msg["totalMs"], source=self.song_name or "a song", to_room_ms=self.room_ms_of)
         ok = await self.show.send({"t": "analysis", **analysis})
         return {"sent": ok, "bpm": analysis.get("bpm"), "downbeatAt": analysis.get("downbeatAt")}
 
     async def handle(self, msg: dict, songs_dir: Path) -> None:
         kind = msg.get("type")
+        if kind == "load":
+            self.song_name = str(msg.get("song", ""))
         if kind == "startVote":
             await self.ws.send(json.dumps({"type": "voteStart", **await self.show.start_vote()}))
         elif kind == "follow":

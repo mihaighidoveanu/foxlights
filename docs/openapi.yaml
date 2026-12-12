@@ -329,6 +329,7 @@ paths:
                 mood: { type: object, properties: { energy: { type: number, minimum: 0, maximum: 1 }, brightness: { type: number, minimum: 0, maximum: 1 }, palette: { type: array, maxItems: 5, items: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }, description: Colours for the everyday show }, feeling: { type: string, description: 'How the music feels, from the on-laptop AI (joyful, epic, dark, calm, tender)' } } }
                 section: { type: string, enum: [intro, groove, buildup, drop, breakdown] }
                 nextBreakdownAt: { type: number, description: Predicted room time of the next breakdown }
+                insight: { type: object, description: "The laptop's own reading (mood name, measurements, feelings, picks, beats heard in room time), shown on the organizer screen only; at most 6000 characters as JSON" }
                 picks: { type: array, maxItems: 3, items: { type: object, properties: { id: { type: string, enum: [fireworks, ocean, lighters] }, color: { type: string }, speed: { type: number }, intensity: { type: number } } }, description: The two showpieces the next vote offers, tailored to the music }
       responses:
         "200":

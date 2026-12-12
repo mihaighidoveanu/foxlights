@@ -199,3 +199,19 @@ def to_analysis(m: Mood) -> dict:
     picks = [{"id": s.lower(), "color": colour_of[s], "speed": round(0.3 + 0.6 * m.energy, 2),
               "intensity": round(0.5 + 0.5 * m.energy, 2)} for s in m.showpieces]
     return {"mood": mood, "picks": picks}
+
+
+def to_insight(m: Mood, *, heard: list[float], heard_bars: list[float], bar_known: bool | None,
+               think_ms: float, source: str, to_room_ms) -> dict:
+    """The laptop's own reading, for the organizer screen on the server (phones never
+    see it): how it judged the mood, and the beats it just heard, in room time."""
+    r2 = lambda v: round(float(v), 2)
+    return {
+        "name": m.mood, "reason": m.reason, "word": m.feeling_word,
+        "loudness": r2(m.loudness), "intensity": r2(m.intensity), "brightness": r2(m.brightness), "energy": r2(m.energy),
+        "feelings": {k: r2(v) for k, v in (m.feelings or {}).items()},
+        "showpieces": list(m.showpieces),
+        "heard": [round(to_room_ms(b)) for b in heard[-24:]],
+        "heardBars": [round(to_room_ms(b)) for b in heard_bars[-8:]],
+        "barKnown": bar_known, "thinkMs": round(think_ms), "source": source[:60],
+    }
