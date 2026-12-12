@@ -41,16 +41,16 @@ function optionFrom(pick) {
   };
 }
 
-/** Two options: the AI's picks if valid, otherwise from the mood. */
+/** Two options: the AI's picks if valid (fromAi), otherwise from the mood. */
 function chooseOptions(music) {
   const picks = Array.isArray(music?.picks)
     ? music.picks.filter((p) => p && SHOWPIECES[p.id]).slice(0, 2)
     : [];
-  if (picks.length === 2 && picks[0].id !== picks[1].id) return picks.map(optionFrom);
+  if (picks.length === 2 && picks[0].id !== picks[1].id) return { options: picks.map(optionFrom), fromAi: true };
   const energy = music?.mood?.energy;
   const ids = !Number.isFinite(energy) ? ["fireworks", "lighters"]
     : energy >= 0.5 ? ["fireworks", "ocean"] : ["lighters", "ocean"];
-  return ids.map((id) => optionFrom({ id }));
+  return { options: ids.map((id) => optionFrom({ id })), fromAi: false };
 }
 
 export function createVotes({ now, settings, music, nextPhraseAtOrAfter, phraseMs, areaOf, onPlay, onLean }) {
@@ -77,7 +77,7 @@ export function createVotes({ now, settings, music, nextPhraseAtOrAfter, phraseM
 
   function open() {
     const t = now();
-    const options = chooseOptions(music());
+    const { options, fromAi } = chooseOptions(music());
     const playsAt = playTime(t);
     count += 1;
     poll = {
@@ -91,6 +91,7 @@ export function createVotes({ now, settings, music, nextPhraseAtOrAfter, phraseM
       locksAt: playsAt - LOCK_BEFORE_PLAY_MS,
       playsAt,
       winnerIndex: null,
+      fromAi,
     };
     phase = "open";
   }
@@ -103,7 +104,8 @@ export function createVotes({ now, settings, music, nextPhraseAtOrAfter, phraseM
       fx: winner.id,
       at: poll.playsAt,
       dur: phraseMs(poll.playsAt),
-      p: { color: winner.color, speed: winner.speed, intensity: winner.intensity },
+      // phones show the AI's colour for its picks; without the AI the showpiece pulses white as before
+      p: { color: poll.fromAi ? winner.color : "#FFFFFF", speed: winner.speed, intensity: winner.intensity },
     });
     phase = "idle";
   }
