@@ -54,11 +54,17 @@ Steady songs, which is what bands and DJs play at a concert, track well. Music w
 Open the page in a browser and press play. Every prediction on it was made using only the music heard up to that moment, as at a live show. It shows each part on its own and all of them together on a phone:
 
 1. **Beat AI**: the beats it just heard, the beats it predicts ahead, and a check against the same AI listening to the whole song afterwards (green on time, red off).
-2. **Mood and colours** (`foxlight_laptop/mood.py`, no cloud): loudness, intensity (how busy and punchy) and brightness of the last 10 s, the mood name and the 3-colour palette.
-3. **Showpiece picks**: the 2 of Fireworks, Ocean and Lighters the vote would offer (intense music leaves Ocean out, calm music leaves Fireworks out).
+2. **Mood and colours** (no cloud): the measurements in `foxlight_laptop/mood.py` (loudness, intensity, brightness of the last 10 s) say how hard the music hits, and the CLAP AI in `foxlight_laptop/feeling.py` says how it feels (joyful, epic, dark, calm, tender). The feeling picks the colour family; the measurements make it hotter or softer. `--mood laptop` shows the measurements alone.
+3. **Showpiece picks**: the 2 of Fireworks, Ocean and Lighters the vote would offer. Intensity decides between Fireworks and Ocean; the feeling adds weight (joyful favours Fireworks, tender and epic favour Lighters, calm and dark favour Ocean).
 
 `--mood gemini` asks Gemini in the cloud for the mood, colours and picks instead, to compare (needs `pip install google-genai` and the key in `GEMINI_API_KEY` or `gemini_key.txt` at the repo root; the key never goes into the page). Its answers appear only when they would have arrived live; a tick box shows them as if instant.
 
+## The mood AI
+
+[CLAP](https://huggingface.co/laion/clap-htsat-unfused) by LAION (Apache-2.0, free for commercial use) runs on the laptop. It was trained to match sounds with descriptions, so we give it our own (`FEELINGS` in `mood.py`) and it scores how well the last 10 s matches each, in about 0.2 s on a laptop CPU. The model (about 600 MB) downloads from Hugging Face on first run. The live laptop asks it every 3 seconds and averages the last 3 answers, then sends the mood, the palette and the 2 tailored showpieces to the backend with the beat. `--no-feeling` turns it off.
+
+Tested on 10 Kevin MacLeod songs (incompetech.com, CC BY): it tells joyful, dark and tender apart reliably; it rarely says "calm" (quiet songs come out tender or dark); asked about intensity it called almost everything intense, so intensity comes from the measurements. LAION's music-specific checkpoint (`laion/larger_clap_music`) gave the same scores for every song through `transformers`, so the general one is used.
+
 ## Not yet
 
-Song sections are the next step, and the mood readings are not sent to the backend yet; the backend already accepts `mood`, `section`, `nextBreakdownAt` and `picks` in the same message.
+Song sections and the predicted breakdown are the next step; the backend already accepts `section` and `nextBreakdownAt` in the same message.

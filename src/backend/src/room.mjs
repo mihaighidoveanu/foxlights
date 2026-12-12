@@ -305,6 +305,17 @@ export function createRoom({
       const { energy, brightness } = msg.mood ?? {};
       for (const v of [energy, brightness]) if (!Number.isFinite(v) || v < 0 || v > 1) throw new RoomError("mood.energy and mood.brightness must be numbers from 0 to 1.");
       a.mood = { energy, brightness };
+      const { palette, feeling } = msg.mood;
+      if (palette !== undefined) {
+        if (!Array.isArray(palette) || palette.length < 1 || palette.length > 5 || !palette.every((c) => typeof c === "string" && COLOR.test(c))) {
+          throw new RoomError("mood.palette must be a list of 1 to 5 #RRGGBB colours.");
+        }
+        a.mood.palette = [...palette];
+      }
+      if (feeling !== undefined) {
+        if (typeof feeling !== "string" || feeling.length > 24) throw new RoomError("mood.feeling must be a short word.");
+        a.mood.feeling = feeling;
+      }
     }
     if (has("section")) {
       if (!SECTIONS.includes(msg.section)) throw new RoomError(`section must be one of: ${SECTIONS.join(", ")}.`);

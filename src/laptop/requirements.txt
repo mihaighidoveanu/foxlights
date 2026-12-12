@@ -2,6 +2,7 @@ beat-this==1.1.0      # the AI beat model (CPJKU, MIT); pulls in torch, torchaud
 soundfile
 sounddevice           # audio input from the mixer or the mic
 websockets
+transformers<5         # the CLAP mood AI (laion/clap-htsat-unfused, Apache-2.0)
 numpy
 pytest
 # google-genai        # only for tools/visualise.py --mood gemini

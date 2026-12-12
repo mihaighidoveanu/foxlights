@@ -64,6 +64,7 @@
   .listen { font-size: 12px; color: var(--dim); margin-top: 10px; }
   .listen .bar { height: 4px; background: #2e2a40; border-radius: 3px; margin-top: 4px; overflow: hidden; }
   .listen .bar div { height: 100%; background: var(--heard); width: 0; }
+  .sub { font-size: 12px; color: var(--dim); margin: 12px 0 2px; text-transform: uppercase; letter-spacing: .06em; }
   #moodHist { width: 100%; height: 34px; display: block; margin-top: 10px; }
 
   /* showpieces */
@@ -196,7 +197,7 @@ function rebuild() {
   }
   let pm = null;
   for (const m of mood) {   // only log changes (the laptop answers every second)
-    if (!pm || pm.mood !== m.mood) events.push({ t: m.at, who: "mood", txt: `now "${m.mood}" (energy ${Math.round(m.energy * 10)}/10)` });
+    if (!pm || pm.mood !== m.mood) events.push({ t: m.at, who: "mood", txt: `now "${m.mood}" (energy ${Math.round(m.energy * 10)}/10${m.feeling_word ? `, AI hears ${m.feeling_word}` : ""})` });
     if (!pm || pm.showpieces.join() !== m.showpieces.join()) events.push({ t: m.at, who: "show", txt: `would offer ${m.showpieces.join(" vs ")}` });
     pm = m;
   }
@@ -212,18 +213,29 @@ $("moodModel").textContent = $("showModel").textContent = D.moodModel || "not ru
 $("dots").innerHTML = [0, 1, 2, 3].map(i => `<div class="dot${i ? "" : " one"}">${i + 1}</div>`).join("");
 $("cards").innerHTML = Object.entries(SHOW).map(([k, ico]) => `<div class="card" data-k="${k}"><div class="rank"></div><div class="ico">${ico}</div><div class="nm">${k}</div></div>`).join("");
 const CLOUD = D.moodSource === "gemini";
+const CLAP = D.moodSource === "clap";
 if (!CLOUD) $("instantWrap").style.display = "none";
 $("moodWhat").textContent = CLOUD
   ? "Gemini, an AI in the cloud, listens to 10 seconds at a time, describes the feeling and picks colours. Its answers show up only when they would have arrived at a live show."
+  : CLAP
+  ? "Two things on the laptop, no cloud. Every second it measures the last 10 seconds: how loud, how busy and punchy, how bright. That says how hard the music hits. Every 3 seconds an AI (CLAP) listens too and says how it feels: joyful, epic, dark, calm or tender. The feeling picks the colour family; the measurements make it hotter or softer."
   : "The laptop itself measures the last 10 seconds every second: how loud, how busy and punchy, and how bright or dark the sound is. Those decide the mood and the colours. No cloud, so it answers instantly.";
 $("showWhat").textContent = CLOUD
   ? "From the same answer, Gemini picks the two showpieces that suit the music best. These are what the crowd would vote between."
+  : CLAP
+  ? "How hard it hits decides between Fireworks (intense) and Ocean (calm); the feeling adds weight: joyful favours Fireworks, tender and epic favour Lighters, calm and dark favour Ocean. These are what the crowd would vote between."
   : "From the same measurements: intense music brings Fireworks in and leaves Ocean out, calm music the reverse, and Lighters is the middle choice. These are what the crowd would vote between.";
+const MEASURED = [["loudness", "quiet", "loudness", "loud", "#6b6488,#d9d4ee"], ["intensity", "gentle", "intensity", "busy and punchy", "#6b6488,#f7b389"],
+     ["brightness", "dark", "brightness", "bright", "#7d6bb3,#ffe08a"], ["energy", "calm", "overall energy", "intense", "#8ec5ff,#ff8a8a"]];
+const FEEL = [["f_joyful", "", "joyful", "", "#5b5470,#ffc857"], ["f_epic", "", "epic", "", "#5b5470,#ff7a59"], ["f_dark", "", "dark", "", "#5b5470,#9b5de5"],
+     ["f_calm", "", "calm", "", "#5b5470,#4cc9f0"], ["f_tender", "", "tender", "", "#5b5470,#f497b6"]];
 const METERS = CLOUD
   ? [["energy", "calm", "energy", "intense", "#8ec5ff,#ff8a8a"], ["feeling", "dark", "feeling", "bright", "#7d6bb3,#ffe08a"]]
-  : [["loudness", "quiet", "loudness", "loud", "#6b6488,#d9d4ee"], ["intensity", "gentle", "intensity", "busy and punchy", "#6b6488,#f7b389"],
-     ["brightness", "dark", "brightness", "bright", "#7d6bb3,#ffe08a"], ["energy", "calm", "overall energy", "intense", "#8ec5ff,#ff8a8a"]];
-$("meters").innerHTML = METERS.map(([k, a, n, b, g]) => `<div class="meter"><div class="ends"><span>${a}</span><span>${n}</span><span>${b}</span></div><div class="bar"><div id="m-${k}" style="background:linear-gradient(90deg,${g})"></div></div></div>`).join("");
+  : CLAP ? [...MEASURED, ...FEEL] : MEASURED;
+const meterHtml = ([k, a, n, b, g]) => `<div class="meter"><div class="ends"><span>${a}</span><span>${n}</span><span>${b}</span></div><div class="bar"><div id="m-${k}" style="background:linear-gradient(90deg,${g})"></div></div></div>`;
+$("meters").innerHTML = CLAP
+  ? `<div class="sub">Measured: how hard it hits</div>${MEASURED.map(meterHtml).join("")}<div class="sub">CLAP AI: how it feels</div>${FEEL.map(meterHtml).join("")}`
+  : METERS.map(meterHtml).join("");
 
 function fit(c) { const r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1;
   c.width = r.width * dpr; c.height = r.height * dpr; const x = c.getContext("2d"); x.setTransform(dpr, 0, 0, dpr, 0, 0); return [x, r.width, r.height]; }
@@ -340,7 +352,7 @@ function tick(force) {
         $("reason").textContent = m.reason; $("reason").classList.remove("empty");
         $("answerTime").textContent = CLOUD
           ? `Listened to ${fmt(m.t - D.window)}-${fmt(m.t)}. Gemini took ${Math.round(m.secs)} s to answer${instant ? " (shown straight away here)" : ""}.`
-          : `Based on ${fmt(Math.max(0, m.t - D.window))}-${fmt(m.t)}. Measured in ${m.ms} ms.`;
+          : `Based on ${fmt(Math.max(0, m.t - D.window))}-${fmt(m.t)}. Measured in ${m.ms} ms${CLAP && m.feelMs != null ? `; the CLAP AI took ${m.feelMs} ms` : ""}.`;
       } else {
         $("moodWord").innerHTML = '<span class="muted">listening...</span>';
         sws.forEach(s => { s.style.background = "#2e2a40"; s.innerHTML = ""; });
@@ -361,7 +373,8 @@ function tick(force) {
         $("listenTxt").textContent = t < next.t ? `Listening to ${fmt(from)}-${fmt(next.t)} for the next answer...` : `Waiting for Gemini's answer about ${fmt(from)}-${fmt(next.t)}...`;
         $("listenBar").style.width = `${Math.min(1, Math.max(0, (t - from) / (next.t + wait(next) - from))) * 100}%`;
       } else { $("listenTxt").textContent = "No more answers for this song."; $("listenBar").style.width = "0"; }
-    } else { $("listenTxt").textContent = "Updates every second."; $("listenBar").style.width = `${(t % 1) * 100}%`; }
+    } else if (CLAP) { $("listenTxt").textContent = "Measurements every second; the CLAP AI every 3 seconds."; $("listenBar").style.width = `${(t % 3) / 3 * 100}%`; }
+    else { $("listenTxt").textContent = "Updates every second."; $("listenBar").style.width = `${(t % 1) * 100}%`; }
   }
 
   // phone

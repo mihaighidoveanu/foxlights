@@ -119,3 +119,16 @@ test("POST /api/stage/analysis: the beat laptop moves the beat; needs the stage 
     assert.equal((await call("POST", "/api/stage/analysis", bad, stage)).status, 400, JSON.stringify(bad));
   }
 });
+
+test("POST /api/stage/analysis keeps the mood's palette and feeling, and the AI's picks", async () => {
+  const body = { mood: { energy: 0.8, brightness: 0.6, palette: ["#451f7c", "#722699", "#b52db4"], feeling: "dark" },
+    picks: [{ id: "fireworks", color: "#b52db4", speed: 0.8, intensity: 0.9 }, { id: "lighters", color: "#722699", speed: 0.8, intensity: 0.9 }] };
+  const res = await call("POST", "/api/stage/analysis", body, stage);
+  assert.equal(res.status, 200);
+  const { music } = await res.json();
+  assert.deepEqual(music.mood, body.mood);
+  assert.deepEqual(music.picks, body.picks);
+  for (const bad of [{ mood: { energy: 0.5, brightness: 0.5, palette: ["red"] } }, { mood: { energy: 0.5, brightness: 0.5, feeling: 7 } }]) {
+    assert.equal((await call("POST", "/api/stage/analysis", bad, stage)).status, 400, JSON.stringify(bad));
+  }
+});

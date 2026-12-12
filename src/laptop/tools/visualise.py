@@ -7,14 +7,17 @@ song and shows those predictions as it plays:
 
   1. Beat AI (Beat This!, small): about once a second it re-listens to the last
      10 s and predicts where the next beats and bar lines fall.
-  2. Mood: by default the laptop's own measurements (loudness, intensity and
-     brightness of the last 10 s) give a mood and a colour palette; --mood gemini
-     asks Gemini in the cloud instead, to compare the two.
+  2. Mood: the laptop's own measurements (loudness, intensity and brightness of
+     the last 10 s) say how hard the music hits, and the CLAP AI on the laptop
+     says how it feels (joyful, epic, dark, calm, tender). Together they give a
+     mood and a colour palette. --mood laptop uses the measurements alone;
+     --mood gemini asks Gemini in the cloud instead, to compare.
   3. Showpiece picks: from the same mood, the 2 of Fireworks, Ocean and
      Lighters that go on the vote.
 
   python tools/visualise.py song.mp3            # writes song.foxlight.html next to the song
   python tools/visualise.py a.mp3 b.ogg         # several songs
+  python tools/visualise.py song.mp3 --mood laptop   # measurements only, no CLAP
   python tools/visualise.py song.mp3 --mood gemini   # colours and picks from Gemini instead
                                                      # (key: GEMINI_API_KEY or gemini_key.txt at the
                                                      # repo root; never written into the page)
@@ -36,7 +39,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from foxlight_laptop.grid import GridKeeper, fit_grid, fold_bpm  # noqa: E402
-from foxlight_laptop.mood import read_mood  # noqa: E402
+from foxlight_laptop.mood import combine, read_mood, smooth_feelings  # noqa: E402
 from foxlight_laptop.sources import load_mono  # noqa: E402
 from foxlight_laptop.tracker import SR, WINDOW_S, BeatTracker  # noqa: E402
 
@@ -72,15 +75,30 @@ def beat_timeline(y: np.ndarray, tracker: BeatTracker) -> list[dict]:
 
 # ---------------------------------------------------------------- mood + showpieces
 
-def mood_timeline(y: np.ndarray) -> list[dict]:
-    """Every second: the laptop's measurements of the last 10 s, the mood, colours and showpiece picks."""
-    out, dur, t = [], len(y) / SR, MIN_AUDIO_S
+FEEL_EVERY = 3   # the CLAP AI listens every 3rd second, as on the live laptop
+
+
+def mood_timeline(y: np.ndarray, listener=None) -> list[dict]:
+    """Every second: the laptop's measurements of the last 10 s and, with a listener,
+    the CLAP AI's feeling (every 3 s, smoothed); then the mood, colours and showpiece picks."""
+    out, dur, t, n, hist, feel_ms = [], len(y) / SR, MIN_AUDIO_S, 0, [], None
     while t <= dur:
         s = time.perf_counter()
-        m = read_mood(y[max(0, int((t - WINDOW_S) * SR)):int(t * SR)], SR)
+        audio = y[max(0, int((t - WINDOW_S) * SR)):int(t * SR)]
+        m = read_mood(audio, SR)
+        took = (time.perf_counter() - s) * 1000
+        if listener is not None:
+            if n % FEEL_EVERY == 0:
+                f0 = time.perf_counter()
+                hist.append(listener.read(audio, SR))
+                feel_ms = round((time.perf_counter() - f0) * 1000)
+            m = combine(m, smooth_feelings(hist))
         row = asdict(m)
-        row.update(t=round(t, 3), ms=round((time.perf_counter() - s) * 1000, 1))
+        for k, v in (row.get("feelings") or {}).items():
+            row["f_" + k] = v
+        row.update(t=round(t, 3), ms=round(took, 1), feelMs=feel_ms)
         out.append(row)
+        n += 1
         t += READ_EVERY_S
     return out
 
@@ -175,7 +193,10 @@ def build(path: Path, out: Path, tracker: BeatTracker, source: str, opts: argpar
     beats = beat_timeline(y, tracker)
     print("  beat AI, whole song afterwards (the check)")
     ref_b, ref_d = tracker.model(y.astype(np.float32), SR)
-    if source == "gemini":
+    if source == "clap":
+        print("  mood and showpiece picks: measurements + the CLAP AI on the laptop")
+        mood = mood_timeline(y, opts.listener)
+    elif source == "gemini":
         key = gemini_key()
         if not key:
             sys.exit("no Gemini key: set GEMINI_API_KEY or put it in gemini_key.txt at the repo root")
@@ -188,7 +209,7 @@ def build(path: Path, out: Path, tracker: BeatTracker, source: str, opts: argpar
         "song": path.stem, "duration": round(dur, 3), "overview": overview(y),
         "beatModel": "Beat This! (small)", "readEvery": READ_EVERY_S, "window": WINDOW_S,
         "beats": beats, "mood": mood, "moodSource": source,
-        "moodModel": opts.gemini_model if source == "gemini" else "laptop measurements",
+        "moodModel": {"gemini": opts.gemini_model, "clap": "measurements + CLAP (on the laptop)"}.get(source, "laptop measurements"),
         "reference": {"beats": [round(float(b), 3) for b in ref_b], "bars": [round(float(d), 3) for d in ref_d]},
         "refBpm": round(fold_bpm(60 / float(np.median(np.diff(ref_b)))), 1) if len(ref_b) > 2 else None,
     }
@@ -208,12 +229,17 @@ def main() -> None:
     ap.add_argument("songs", nargs="+")
     ap.add_argument("--out", help="output page (only with one song); default SONG.foxlight.html")
     ap.add_argument("--model", default="small0", help="Beat This! checkpoint (small0 or final0)")
-    ap.add_argument("--mood", choices=["laptop", "gemini"], default="laptop",
-                    help="what picks colours and showpieces: the laptop's own measurements (default) or Gemini in the cloud")
+    ap.add_argument("--mood", choices=["clap", "laptop", "gemini"], default="clap",
+                    help="what picks colours and showpieces: measurements + the CLAP AI on the laptop (default), "
+                         "measurements only, or Gemini in the cloud")
     ap.add_argument("--every", type=float, default=10.0, help="with --mood gemini: seconds between questions")
     ap.add_argument("--gemini-model", default=os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite"))
     a = ap.parse_args()
     tracker = BeatTracker(a.model)
+    a.listener = None
+    if a.mood == "clap":
+        from foxlight_laptop.feeling import FeelingListener
+        a.listener = FeelingListener()
     for s in a.songs:
         p = Path(s)
         out = Path(a.out) if a.out and len(a.songs) == 1 else p.with_name(p.stem + ".foxlight.html")
