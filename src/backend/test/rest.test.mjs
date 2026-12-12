@@ -26,7 +26,7 @@ test("GET /api/time stamps receive and send times for clock sync", async () => {
 });
 
 test("POST /api/fans joins and returns the same welcome as the socket", async () => {
-  const res = await call("POST", "/api/fans", { zone: { c: "L", r: "F" }, calm: false });
+  const res = await call("POST", "/api/fans", { zone: { c: "L", r: "F" } });
   assert.equal(res.status, 201);
   const w = await res.json();
   for (const k of ["cid", "deviceId", "pixel", "x", "y", "roomTime", "tempo", "tempos", "cues", "cfg"]) assert.ok(k in w, k);

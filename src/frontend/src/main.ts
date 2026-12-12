@@ -19,7 +19,7 @@ type ShowPhase = "loading" | "poll" | "strobe" | "error";
 interface PollOption {
   label: string;
   color: string;
-  strobeOrder: number[];
+  speed: number;
 }
 
 interface PollData {
@@ -40,7 +40,7 @@ interface RoomCue {
   at: number;
   dur: number;
   fx: string;
-  p: { color?: string; colors?: string[] };
+  p: { color?: string; colors?: string[]; hz?: number; speed?: number; intensity?: number };
 }
 
 interface VenueArea {
@@ -50,10 +50,10 @@ interface VenueArea {
   map: { x: number; y: number };
 }
 
-const calmPreferenceKey = "foxlight-calm-mode";
-
-function initialCalmMode() {
-  return window.localStorage.getItem(calmPreferenceKey) !== "false";
+interface TempoSegment {
+  bpm: number;
+  b0: number;
+  bpb: number;
 }
 
 const state = {
@@ -63,7 +63,10 @@ const state = {
   row: "Middle" as Row,
   areaId: null as string | null,
   locationMessage: "Location is optional. Only the matched area is shared; you can choose a spot manually.",
-  calm: initialCalmMode(),
+  calm: true,
+  operatorColor: null as string | null,
+  bpm: 120,
+  tempos: [] as TempoSegment[],
   pixel: 347,
   wakeLock: null as WakeLockSentinel | null,
   poll: null as PollData | null,
@@ -71,7 +74,7 @@ const state = {
   voteBusy: false,
   statusBusy: false,
   error: "",
-  strobeOrder: [0, 1, 2],
+  pulseBeats: 1,
   winnerLabel: "",
   roomSocket: null as WebSocket | null,
   clockSync: null as ClockSync | null,
@@ -90,11 +93,6 @@ const palette = {
   peach: "#FFB38A",
 };
 
-const strobeColors = [
-  { r: 255, g: 128, b: 110 },
-  { r: 124, g: 245, b: 196 },
-  { r: 255, g: 230, b: 109 },
-];
 const strobeDurationMs = 8_000;
 const voterIdKey = "foxlight-voter-id";
 
@@ -106,10 +104,28 @@ let readyTimer: number | undefined;
 function getVoterId() {
   let voterId = window.localStorage.getItem(voterIdKey);
   if (!voterId) {
-    voterId = crypto.randomUUID();
+    voterId = createVoterId();
     window.localStorage.setItem(voterIdKey, voterId);
   }
   return voterId;
+}
+
+function createVoterId() {
+  const browserCrypto = typeof crypto === "undefined" ? undefined : crypto;
+  if (browserCrypto && typeof browserCrypto.randomUUID === "function") return browserCrypto.randomUUID();
+
+  const bytes = new Uint8Array(16);
+  if (browserCrypto && typeof browserCrypto.getRandomValues === "function") {
+    browserCrypto.getRandomValues(bytes);
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 function renderJoin() {
@@ -164,21 +180,9 @@ function renderJoin() {
         </div>
 
         <aside class="join-options">
-          <label class="calm-row ${state.calm ? "enabled" : ""}">
-            <span>
-              <strong>Calm mode <span class="calm-state">${state.calm ? "On" : "Off"}</span></strong>
-              <small>Soft fades, no flashing</small>
-            </span>
-            <input id="calm-toggle" type="checkbox" ${state.calm ? "checked" : ""} />
-            <span class="toggle" aria-hidden="true"></span>
-          </label>
-
           <div class="notice">
             <span class="notice-icon" aria-hidden="true">i</span>
-            ${document.documentElement.dataset.deviceType === "phone" ?
-              `<p>Flashing-light sensitivity warning: Calm mode is on by default and uses gentle fades. Keep it on or skip the show if you are sensitive to flashing.</p>`
-              : `<p>This show may include flashing lights. Calm mode is on by default and uses gentle fades; keep it on or skip the show if you are photosensitive.</p>`}
-            
+            <p>The stage operator controls calm mode. This show may include flashing lights; skip it if you are sensitive to them.</p>
           </div>
 
           <button class="join-button" id="join-button" type="button">
@@ -211,11 +215,6 @@ function renderJoin() {
 
   document.querySelector("#use-location")?.addEventListener("click", () => {
     void locateArea();
-  });
-
-  const calmToggle = document.querySelector<HTMLInputElement>("#calm-toggle");
-  calmToggle?.addEventListener("change", () => {
-    setCalmMode(calmToggle.checked);
   });
 
   document.querySelector("#join-button")?.addEventListener("click", joinShow);
@@ -416,14 +415,6 @@ function renderShowMenu() {
   return `
     <button class="menu-button" id="menu-button" type="button" aria-label="Show options" title="Show options" aria-expanded="false">•••</button>
     <aside class="quick-menu" id="quick-menu" aria-label="Show options" hidden>
-      <label class="menu-calm ${state.calm ? "enabled" : ""}">
-        <span>
-          <strong>Calm mode <small class="calm-state">${state.calm ? "On" : "Off"}</small></strong>
-          <small>Soft fades, no flashing</small>
-        </span>
-        <input id="menu-calm" type="checkbox" ${state.calm ? "checked" : ""} />
-        <span class="toggle" aria-hidden="true"></span>
-      </label>
       <div class="menu-seat-picker">
         <span class="menu-seat-title">Change your spot</span>
         <div class="menu-seat-grid">
@@ -462,9 +453,6 @@ function attachShowMenu() {
     }
   });
 
-  const menuCalm = document.querySelector<HTMLInputElement>("#menu-calm");
-  menuCalm?.addEventListener("change", () => setCalmMode(menuCalm.checked));
-
   document.querySelectorAll<HTMLButtonElement>("[data-menu-column]").forEach((button) => {
     button.addEventListener("click", () => {
       const column = button.dataset.menuColumn as Column;
@@ -486,15 +474,8 @@ function scheduleReadyTransition() {
   }, 900);
 }
 
-function setCalmMode(enabled: boolean) {
+function setCalmState(enabled: boolean) {
   state.calm = enabled;
-  window.localStorage.setItem(calmPreferenceKey, String(enabled));
-  document.querySelectorAll<HTMLInputElement>("#calm-toggle, #menu-calm").forEach((input) => {
-    input.checked = enabled;
-  });
-  document.querySelectorAll<HTMLElement>(".calm-row, .menu-calm").forEach((row) => {
-    row.classList.toggle("enabled", enabled);
-  });
   document.querySelectorAll<HTMLElement>(".calm-state").forEach((label) => {
     label.textContent = enabled ? "On" : "Off";
   });
@@ -608,7 +589,6 @@ async function connectToRoom() {
       r: state.row === "Front" ? "F" : state.row === "Back" ? "B" : "M",
     },
     ...(state.areaId ? { areaId: state.areaId } : {}),
-    calm: state.calm,
   }));
 
   const welcomed = new Promise<void>((resolve, reject) => {
@@ -646,10 +626,30 @@ function onRoomMessage(event: MessageEvent) {
 
   if (message.t === "welcome") {
     if (typeof message.pixel === "number" && Number.isInteger(message.pixel)) state.pixel = message.pixel;
+    state.operatorColor = isHexColor(message.operatorColor) ? message.operatorColor : null;
+    if (isRecord(message.tempo) && typeof message.tempo.bpm === "number"
+      && Number.isFinite(message.tempo.bpm) && message.tempo.bpm > 0) {
+      state.bpm = message.tempo.bpm;
+    }
+    if (Array.isArray(message.tempos)) state.tempos = message.tempos.filter(isTempoSegment);
     if (Array.isArray(message.cues)) state.cues = message.cues.filter(isRoomCue);
+    if (typeof message.calm === "boolean") setCalmState(message.calm);
+    else setCalmState(state.cues.some((cue) => cue.fx === "calm"));
   } else if (message.t === "cue" && isRoomCue(message)) {
     const now = state.clockSync?.roomNow() ?? performance.now();
     state.cues = [...state.cues.filter((cue) => cue.id !== message.id && cue.at + cue.dur >= now), message];
+    if (message.fx === "calm") {
+      setCalmState(state.cues.some((cue) => cue.fx === "calm" && cue.at <= now && now < cue.at + cue.dur));
+    }
+  } else if (message.t === "tempo" && isTempoSegment(message)) {
+    state.bpm = message.bpm;
+    const now = state.clockSync?.roomNow() ?? performance.now();
+    state.tempos = [...state.tempos.filter((segment) => segment.b0 <= now), message];
+  } else if (message.t === "operator.color" && isHexColor(message.color)) {
+    state.operatorColor = message.color;
+  } else if (message.t === "operator.color.reset") {
+    state.operatorColor = null;
+    state.cues = state.cues.filter((cue) => cue.fx !== "pulse" && cue.fx !== "strobe");
   } else if (message.t === "error" && typeof message.error === "string") {
     state.error = message.error;
     if (state.screen === "show") updatePollUI();
@@ -662,7 +662,7 @@ function onRoomClose(socket: WebSocket) {
   if (socket.readyState === WebSocket.CLOSED) {
     state.roomSocket = null;
     if (state.screen !== "join") {
-      setCalmMode(true);
+      setCalmState(true);
       state.error = "Connection lost. Reconnecting…";
       updateReadyConnection(false);
       updatePollUI();
@@ -700,9 +700,30 @@ function isRoomCue(value: unknown): value is RoomCue {
     && typeof value.dur === "number"
     && typeof value.fx === "string"
     && isRecord(value.p)
+    && (value.fx === "blackout" || (typeof value.p.color === "string" && /^#[\da-f]{6}$/i.test(value.p.color)))
+    && (value.p.hz === undefined || (typeof value.p.hz === "number" && Number.isFinite(value.p.hz) && value.p.hz > 0 && value.p.hz <= 2))
+    && (value.p.speed === undefined || (typeof value.p.speed === "number" && Number.isFinite(value.p.speed) && value.p.speed >= 0 && value.p.speed <= 1))
+    && (value.p.intensity === undefined || (typeof value.p.intensity === "number" && Number.isFinite(value.p.intensity) && value.p.intensity >= 0 && value.p.intensity <= 1))
     && (value.p.colors === undefined
       || (Array.isArray(value.p.colors) && value.p.colors.length >= 2 && value.p.colors.length <= 5
         && value.p.colors.every((color) => typeof color === "string" && /^#[\da-f]{6}$/i.test(color))));
+}
+
+function isTempoSegment(value: unknown): value is TempoSegment {
+  return isRecord(value)
+    && typeof value.bpm === "number" && Number.isFinite(value.bpm) && value.bpm > 0
+    && typeof value.b0 === "number" && Number.isFinite(value.b0)
+    && typeof value.bpb === "number" && Number.isFinite(value.bpb) && value.bpb > 0;
+}
+
+function isHexColor(value: unknown): value is string {
+  return typeof value === "string" && /^#[\da-f]{6}$/i.test(value);
+}
+
+function scaleFromBlack(color: string, intensity: number) {
+  const scale = Math.max(0, Math.min(1, intensity));
+  const channels = [1, 3, 5].map((offset) => Math.round(Number.parseInt(color.slice(offset, offset + 2), 16) * scale));
+  return `rgb(${channels[0]}, ${channels[1]}, ${channels[2]})`;
 }
 
 function renderPoll() {
@@ -717,7 +738,7 @@ function renderPoll() {
       <div class="poll-topline">
         <img src="/val.svg" alt="" />
         <div>
-          <span class="poll-eyebrow"><i class="live-dot" aria-hidden="true"></i>Val asks · ${votingOpen ? "Vote for the strobe" : "Closing"}</span>
+          <span class="poll-eyebrow"><i class="live-dot" aria-hidden="true"></i>Val asks · ${votingOpen ? "Vote for the pulse rhythm" : "Closing"}</span>
           <h2 id="poll-title">${escapeHtml(poll.question)}</h2>
         </div>
         <time
@@ -737,9 +758,7 @@ function renderPoll() {
               <span class="option-fill" style="width:${percent}%; background:${option.color}"></span>
               <span class="option-copy">
                 <span class="option-label">${escapeHtml(option.label)}</span>
-                <span class="sequence-swatches" aria-hidden="true">
-                  ${option.strobeOrder.map((colorIndex) => `<i style="--swatch-color:${strobeColorHex(colorIndex)}"></i>`).join("")}
-                </span>
+                <span class="poll-rhythm">${pulseRhythmLabel(option.speed)}</span>
               </span>
               <span class="vote-check" aria-hidden="true">${selected ? "✓" : ""}</span>
               <strong>${percent}%</strong>
@@ -747,7 +766,7 @@ function renderPoll() {
           `;
         }).join("")}
       </div>
-      <p class="poll-hint">${poll.myVoteIndex === null ? "Choose a sequence. Your screen will flash when voting ends." : "Vote saved. Reopen this panel to change your vote before it closes."}</p>
+      <p class="poll-hint">${poll.myVoteIndex === null ? "Choose a rhythm. Your screen will pulse when voting ends." : "Vote saved. Reopen this panel to change your vote before it closes."}</p>
       ${state.error ? `<p class="poll-error" role="alert">${escapeHtml(state.error)}</p>` : ""}
       <button class="hide-poll" id="hide-poll" type="button">Hide voting</button>
     </section>
@@ -922,7 +941,7 @@ function startStrobe(poll: PollData) {
     return;
   }
 
-  state.strobeOrder = winner.strobeOrder;
+  state.pulseBeats = pulseBeatCount(winner.speed);
   state.winnerLabel = winner.label;
   state.phase = "strobe";
   updatePollUI();
@@ -959,16 +978,16 @@ async function readPollResponse(response: Response): Promise<PollData> {
       || typeof option.label !== "string"
       || typeof option.color !== "string"
       || !/^#[\da-f]{6}$/i.test(option.color)
-      || !Array.isArray(option.strobeOrder)
-      || option.strobeOrder.length !== strobeColors.length
-      || !option.strobeOrder.every((index) => Number.isInteger(index) && index >= 0 && index < strobeColors.length)
-      || new Set(option.strobeOrder).size !== strobeColors.length) {
+      || typeof option.speed !== "number"
+      || !Number.isFinite(option.speed)
+      || option.speed < 0
+      || option.speed > 1) {
       throw new Error("The poll API returned an invalid option.");
     }
     return {
       label: option.label,
       color: option.color,
-      strobeOrder: option.strobeOrder as number[],
+      speed: option.speed,
     };
   });
   if (options.length < 2 || options.length > 4
@@ -999,10 +1018,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function strobeColorHex(index: number) {
-  const color = strobeColors[index];
-  if (!color) return palette.mint;
-  return `#${[color.r, color.g, color.b].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+function pulseBeatCount(speed: number) {
+  if (speed >= 0.6) return 1;
+  if (speed >= 0.3) return 2;
+  return 4;
+}
+
+function pulseRhythmLabel(speed: number) {
+  const beats = pulseBeatCount(speed);
+  return beats === 1 ? "Every beat" : `Every ${beats} beats`;
+}
+
+function isCalmBeat(cueAt: number) {
+  const tempo = state.tempos.filter((segment) => segment.b0 <= cueAt).at(-1) ?? state.tempos[0];
+  if (!tempo) return true;
+  const beatMs = 60_000 / tempo.bpm;
+  const serverStride = beatMs < 500 - 1e-6 ? 2 : 1;
+  const calmStride = serverStride * Math.ceil(Math.ceil(tempo.bpm / 60) / serverStride);
+  const beatIndex = Math.round((cueAt - tempo.b0) / beatMs);
+  return beatIndex % calmStride === 0;
 }
 
 function escapeHtml(value: string) {
@@ -1016,8 +1050,21 @@ function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => escaped[character] ?? character);
 }
 
-const STATIC_COLOR_CYCLE_TIME = 2400;
-const colorCycleTime = STATIC_COLOR_CYCLE_TIME / 2;
+function pulseIntensity(
+  roomNow: number,
+  smooth: boolean,
+  requestedBeats: number,
+  maxHz: number,
+  peak: number,
+) {
+  const tempo = state.tempos.filter((segment) => segment.b0 <= roomNow).at(-1) ?? state.tempos[0];
+  const bpm = tempo?.bpm ?? state.bpm;
+  const beatsPerPulse = Math.max(requestedBeats, Math.ceil(bpm / (60 * maxHz)));
+  const periodMs = (60_000 / bpm) * beatsPerPulse;
+  const elapsed = Math.max(0, roomNow - (tempo?.b0 ?? 0));
+  const phase = (elapsed % periodMs) / periodMs;
+  return smooth ? peak * (0.5 - 0.5 * Math.cos(phase * Math.PI * 2)) : phase < 0.6 ? peak : 0;
+}
 
 function startLightCanvas() {
   const canvas = document.querySelector<HTMLCanvasElement>("#light-canvas");
@@ -1034,48 +1081,20 @@ function startLightCanvas() {
   resize();
   window.addEventListener("resize", resize);
 
-  let lastFrame = performance.now();
-  let phaseTime = 0;
-  let lastPhase = state.phase;
-
-  function frame(now: number) {
-    const delta = Math.min(Math.max(now - lastFrame, 0), 32);
-    lastFrame = now;
-    if (state.phase !== lastPhase) {
-      lastPhase = state.phase;
-      phaseTime = 0;
-    } else {
-      phaseTime += delta;
-    }
-
-    let color: string | CanvasGradient = state.calm ? "#6E5BA8" : palette.night;
-    if (state.phase === "strobe") {
-      const sequenceLength = state.strobeOrder.length;
-      if (state.calm) {
-        const position = (phaseTime / colorCycleTime) % sequenceLength;
-        const current = strobeColors[state.strobeOrder[Math.floor(position)]];
-        const next = strobeColors[state.strobeOrder[(Math.floor(position) + 1) % sequenceLength]];
-        const blend = position % 1;
-        const r = Math.round(current.r + (next.r - current.r) * blend);
-        const g = Math.round(current.g + (next.g - current.g) * blend);
-        const b = Math.round(current.b + (next.b - current.b) * blend);
-        color = `rgb(${r}, ${g}, ${b})`;
-      } else {
-        const periodMs = 500;
-        const flashMs = 220;
-        const phase = phaseTime % periodMs;
-        const sequenceIndex = state.strobeOrder[Math.floor(phaseTime / periodMs) % sequenceLength];
-        const flash = strobeColors[sequenceIndex];
-        color = phase < flashMs
-          ? `rgb(${flash.r}, ${flash.g}, ${flash.b})`
-          : palette.night;
-      }
-    }
-
+  function frame() {
     const roomNow = state.clockSync?.roomNow() ?? performance.now();
     const activeCues = state.roomSocket?.readyState === WebSocket.OPEN
       ? state.cues.filter((item) => item.at <= roomNow && roomNow < item.at + item.dur)
       : [];
+    const calmMode = state.calm || activeCues.some((item) => item.fx === "calm");
+    const pulseMaxHz = calmMode ? 1 : 2;
+    const pulsePeak = calmMode ? 0.4 : 1;
+    let color: string | CanvasGradient = calmMode ? "#000000" : palette.night;
+    if (state.phase === "strobe") {
+      const pulseColor = state.operatorColor ?? "#FFFFFF";
+      color = scaleFromBlack(pulseColor, pulseIntensity(roomNow, true, state.pulseBeats, pulseMaxHz, pulsePeak));
+    }
+
     const cue = activeCues.find((item) => item.fx === "blackout") ?? activeCues.at(-1);
     let background = typeof color === "string" ? color : palette.night;
     if (cue) {
@@ -1090,6 +1109,34 @@ function startLightCanvas() {
         });
         color = gradient;
         background = `linear-gradient(135deg, ${colors.join(", ")})`;
+      } else if (cue.fx === "beat") {
+        if (state.phase !== "strobe") {
+          const pulseColor = state.operatorColor ?? "#FFFFFF";
+          if (calmMode && !isCalmBeat(cue.at)) {
+            color = "#000000";
+          } else {
+            const progress = Math.max(0, Math.min(1, (roomNow - cue.at) / Math.max(1, cue.dur)));
+            const intensity = calmMode ? 0.4 * (0.5 - 0.5 * Math.cos(progress * Math.PI * 2)) : 1;
+            color = scaleFromBlack(pulseColor, intensity);
+          }
+        }
+        background = typeof color === "string" ? color : "#000000";
+      } else if (cue.fx === "calm") {
+        const calmColor = state.operatorColor ?? cue.p.color ?? "#6E5BA8";
+        color = scaleFromBlack(calmColor, pulseIntensity(roomNow, true, 4, 0.5, 0.3));
+        background = typeof color === "string" ? color : "#000000";
+      } else if (cue.fx === "fireworks" || cue.fx === "ocean" || cue.fx === "lighters") {
+        const pulseColor = state.operatorColor ?? "#FFFFFF";
+        const beats = cue.p.speed === undefined ? state.pulseBeats : pulseBeatCount(cue.p.speed);
+        color = scaleFromBlack(pulseColor, pulseIntensity(roomNow, true, beats, pulseMaxHz, pulsePeak));
+        background = typeof color === "string" ? color : "#000000";
+      } else if ((cue.fx === "pulse" || cue.fx === "strobe") && cue.p.color) {
+        if (cue.fx === "strobe" && !calmMode) {
+          color = scaleFromBlack(cue.p.color, pulseIntensity(roomNow, false, state.pulseBeats, cue.p.hz ?? 2, 1));
+        } else {
+          color = scaleFromBlack(cue.p.color, pulseIntensity(roomNow, true, state.pulseBeats, pulseMaxHz, pulsePeak));
+        }
+        background = typeof color === "string" ? color : "#000000";
       } else {
         color = cue.p.color ?? color;
         background = typeof color === "string" ? color : palette.night;

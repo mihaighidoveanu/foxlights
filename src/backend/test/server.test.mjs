@@ -48,9 +48,10 @@ test("malformed pings and messages are ignored or answered with an error, never 
 test("a phone that says hello gets a welcome with the predetermined beat", async () => {
   const ws = await openSocket(srv.wsUrl);
   const welcome = nextMessage(ws, (m) => m.t === "welcome");
-  ws.send(JSON.stringify({ t: "hello", zone: { c: "C", r: "M" }, calm: false }));
+  ws.send(JSON.stringify({ t: "hello", zone: { c: "C", r: "M" } }));
   const w = await welcome;
   assert.equal(w.tempo.bpm, 120);
+  assert.equal(w.calm, true);
   assert.ok(Array.isArray(w.cues));
   ws.close();
 });

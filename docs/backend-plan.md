@@ -8,8 +8,8 @@ The `frontend` branch already speaks a protocol to a temporary `src/backend/serv
 
 - One WebSocket at `/ws`. The operator connects at `/ws?role=stage&key=…`, and a wrong key gets HTTP 401.
 - JSON messages with a `t` field:
-  - fan to server: `hello {zone, calm}`, `ping {id, t0}`, `telemetry`
-  - server to fan: `welcome {cid, pixel, x, y, roomTime, tempo, cues, poll, cfg, seq}`, `pong {id, t0, t1, t2}`, `cue {id, at, fx, dur, p}`, `tempo {bpm, b0, bpb}`, `heartbeat {roomTime}`, `error {error}`
+  - fan to server: `hello {zone}`, `ping {id, t0}`, `telemetry`
+  - server to fan: `welcome {cid, pixel, x, y, roomTime, tempo, cues, calm, poll, cfg, seq}`, `pong {id, t0, t1, t2}`, `cue {id, at, fx, dur, p}`, `tempo {bpm, b0, bpb}`, `heartbeat {roomTime}`, `error {error}`
   - operator to server: `cue.fire`, `blackout`, `tempo.set`, `room.state`
 - Polls run over HTTP `/api/poll/*` with a `voterId` that the browser stores in localStorage.
 - Same paths and package name (`src/backend`, `foxlight-backend`, entry `server.mjs`), so `Dockerfile.backend` and `compose.yaml` keep working once the branches merge.

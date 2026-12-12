@@ -26,9 +26,12 @@ test("the room starts with the configured beat, first bar at least the lead time
   assert.ok(tempo.b0 >= 1_500);
 });
 
-test("no open-ended cue: the unchanged frontend paints any running cue as a solid colour", () => {
+test("calm mode starts enabled for the operator and phones", () => {
   const room = createRoom({ roomNow: fakeClock().now, bpm: 120 });
-  assert.deepEqual(room.cues(), []);
+  assert.equal(room.roomState().calm, true);
+  assert.equal(room.cues().filter((cue) => cue.fx === "calm").length, 1);
+  const fan = fakeConn();
+  assert.equal(join(room, fan).calm, true);
 });
 
 test("beat flashes go out ahead of time, one short cue per beat, never inside the lead window", () => {
@@ -51,17 +54,15 @@ test("beat flashes go out ahead of time, one short cue per beat, never inside th
   assert.ok(times.at(-1) >= 6_000 + 1_500 - 500);
 });
 
-test("the first beat of each bar flashes brighter", () => {
+test("beat flashes default to white", () => {
   const clock = fakeClock();
   const room = createRoom({ roomNow: clock.now, bpm: 120 });
   const fan = fakeConn();
   join(room, fan);
   for (clock.t = 0; clock.t <= 4_000; clock.t += 250) room.scheduleBeats();
-  const [d, b1, b2, b3, d2] = fan.sent.filter((m) => m.fx === "beat");
-  assert.equal(d.p.color, d2.p.color);
-  assert.notEqual(d.p.color, b1.p.color);
-  assert.equal(b1.p.color, b2.p.color);
-  assert.equal(b2.p.color, b3.p.color);
+  const colors = fan.sent.filter((m) => m.fx === "beat").map((cue) => cue.p.color);
+  assert.ok(colors.length > 0);
+  assert.deepEqual(new Set(colors), new Set(["#FFFFFF"]));
 });
 
 test("beat flashes follow a tempo change from its first bar", () => {
@@ -83,6 +84,26 @@ test("beat flashes follow a tempo change from its first bar", () => {
   assert.equal(before.at(-1), change.b0 - 500);
 });
 
+test("manual stage tempo overrides music analysis until music-following is restored", () => {
+  const clock = fakeClock();
+  const room = createRoom({ roomNow: clock.now, bpm: 120, lead: 1_500 });
+  const stage = fakeConn("stage");
+  room.addConnection(stage);
+
+  room.handleMessage(stage, { t: "tempo.set", bpm: 100 });
+  const manual = stage.last("tempo");
+  assert.equal(room.roomState().operatorTempoOverride, true);
+  assert.equal(stage.last("tempo.mode").manual, true);
+  room.applyAnalysis({ bpm: 150, downbeatAt: 0 });
+  assert.equal(room.tempoAt(manual.b0 + 1).bpm, 100);
+
+  room.handleMessage(stage, { t: "tempo.follow" });
+  assert.equal(room.roomState().operatorTempoOverride, false);
+  assert.equal(stage.last("tempo.mode").manual, false);
+  room.applyAnalysis({ bpm: 150, downbeatAt: 0 });
+  assert.equal(room.tempoAt(2_000).bpm, 150);
+});
+
 test("no beat flashes while an operator colour or blackout is showing", () => {
   const clock = fakeClock();
   const room = createRoom({ roomNow: clock.now, bpm: 120, lead: 1_500 });
@@ -99,13 +120,24 @@ test("no beat flashes while an operator colour or blackout is showing", () => {
   assert.ok(fan.sent.some((m) => m.fx === "beat" && m.at >= solid.at + solid.dur), "beat comes back after");
 });
 
-test("fast songs flash every other beat so the screen never goes past 2 flashes a second", () => {
+test("fast songs skip enough beats to keep flashes at or below 2 per second", () => {
   const clock = fakeClock();
   const room = createRoom({ roomNow: clock.now, bpm: 180 });
   const fan = fakeConn();
   join(room, fan);
   for (clock.t = 0; clock.t <= 8_000; clock.t += 250) room.scheduleBeats();
   const times = fan.sent.filter((m) => m.fx === "beat").map((m) => m.at);
+  for (let i = 1; i < times.length; i += 1) assert.ok(times[i] - times[i - 1] >= 500 - 1e-6);
+});
+
+test("600 BPM beat flashes remain capped at 2 Hz", () => {
+  const clock = fakeClock();
+  const room = createRoom({ roomNow: clock.now, bpm: 600 });
+  const fan = fakeConn();
+  join(room, fan);
+  for (clock.t = 0; clock.t <= 8_000; clock.t += 50) room.scheduleBeats();
+  const times = fan.sent.filter((message) => message.fx === "beat").map((cue) => cue.at);
+  assert.ok(times.length > 0);
   for (let i = 1; i < times.length; i += 1) assert.ok(times[i] - times[i - 1] >= 500 - 1e-6);
 });
 
@@ -211,6 +243,54 @@ test("operator gradient cues validate and preserve their color stops", () => {
   );
 });
 
+test("the operator pulse color persists through other cues and reaches joining phones", () => {
+  const clock = fakeClock();
+  const room = createRoom({ roomNow: clock.now });
+  const fan = fakeConn();
+  join(room, fan);
+  const stage = fakeConn("stage");
+  room.addConnection(stage);
+  const color = "#FF806E";
+
+  room.handleMessage(stage, { t: "cue.fire", fx: "pulse", p: { color } });
+  assert.ok(fan.sent.some((message) => message.t === "operator.color" && message.color === color));
+  assert.equal(room.roomState().operatorColor, color);
+  assert.equal(room.showState().operatorColor, color);
+
+  room.handleMessage(stage, { t: "cue.fire", fx: "solid", p: { color: "#7CF5C4" } });
+  assert.equal(room.roomState().operatorColor, color);
+
+  clock.t = 61_000;
+  room.scheduleBeats();
+  const beat = fan.sent.filter((message) => message.fx === "beat").at(-1);
+  assert.equal(beat.p.color, color);
+  const lateFan = fakeConn();
+  join(room, lateFan);
+  assert.equal(lateFan.last("welcome").operatorColor, color);
+});
+
+test("resetting the operator pulse color clears active pulse cues and restores the default", () => {
+  const clock = fakeClock();
+  const room = createRoom({ roomNow: clock.now });
+  const fan = fakeConn();
+  join(room, fan);
+  const stage = fakeConn("stage");
+  room.addConnection(stage);
+  room.handleMessage(stage, { t: "cue.fire", fx: "pulse", p: { color: "#FF806E" } });
+
+  room.handleMessage(stage, { t: "operator.color.reset" });
+
+  assert.equal(room.roomState().operatorColor, null);
+  assert.equal(room.cues().some((cue) => cue.fx === "pulse" || cue.fx === "strobe"), false);
+  assert.ok(fan.sent.some((message) => message.t === "operator.color.reset"));
+  clock.t = 250;
+  room.scheduleBeats();
+  assert.equal(fan.sent.filter((message) => message.fx === "beat").at(-1).p.color, "#FFFFFF");
+  const lateFan = fakeConn();
+  join(room, lateFan);
+  assert.equal(lateFan.last("welcome").operatorColor, null);
+});
+
 test("blackout reaches every phone immediately", () => {
   const clock = fakeClock(2_000);
   const room = createRoom({ roomNow: clock.now });
@@ -249,8 +329,10 @@ test("fans cannot send operator commands", () => {
   room.handleMessage(fan, { t: "cue.fire", fx: "solid", dur: 1_000, p: { color: "#FF806E" } });
   room.handleMessage(fan, { t: "tempo.set", bpm: 60 });
   room.handleMessage(fan, { t: "blackout" });
+  room.handleMessage(fan, { t: "calm.set", on: false });
   assert.equal(other.sent.filter((m) => m.t === "cue" || m.t === "tempo").length, 0);
   assert.equal(room.tempo().bpm, 120);
+  assert.equal(room.roomState().calm, true);
 });
 
 test("heartbeat goes to every connected client", () => {

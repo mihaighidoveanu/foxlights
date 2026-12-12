@@ -13,10 +13,13 @@ for the master view. The default local stage key is `local-demo-key`; set
 `STAGE_KEY` before starting Compose to override it.
 
 The master view provides one QR code, a live connected-client grid, automatically
-applied cue and tempo controls, custom two-color gradients, calm mode, crowd poll
-launch, and blackout. Starting a poll requires the server's `ORGANIZER_KEY`;
-otherwise polls open automatically every 15 minutes. Room state is in memory and
-resets when the backend restarts.
+applied cue and tempo controls, black-start pulses/gradients with a configurable
+accent color (yellow by default), calm mode, crowd poll launch, and blackout.
+Starting a poll requires the server's `ORGANIZER_KEY`; otherwise polls open
+automatically every 15 minutes. Room state is in memory and resets when the
+backend restarts.
+The latest operator-selected accent also overrides the fan-side default pulse
+palette until changed; it is retained in room memory, not across backend restarts.
 
 After joining, the fan page initializes the active poll and shows its vote
 options. Votes can be changed before the poll closes; after the result strobe,

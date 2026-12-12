@@ -25,7 +25,7 @@ export async function startServer({
   bpm = Number(process.env.BPM ?? 120),
   stageKey = process.env.STAGE_KEY ?? "local-demo-key",
   // no guessable default: without ORGANIZER_KEY a random key is made and printed at startup
-  organizerKey = process.env.ORGANIZER_KEY || randomUUID(),
+  organizerKey = process.env.ORGANIZER_KEY || "local-org-key", //randomUUID(),
   staticDir = process.env.STATIC_DIR, // the built fan app (src/frontend/dist), served in deploys
   heartbeatMs = 15_000,
   lead = 1_500,

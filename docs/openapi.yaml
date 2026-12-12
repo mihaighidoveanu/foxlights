@@ -74,7 +74,6 @@ paths:
               properties:
                 areaId: { type: string, description: An area id from GET /api/venue (matched from the phone's location, or picked on the map) }
                 zone: { $ref: "#/components/schemas/Zone" }
-                calm: { type: boolean }
                 deviceId: { type: string }
       responses:
         "201":
@@ -211,6 +210,9 @@ paths:
                   tempos: { type: array, items: { $ref: "#/components/schemas/Tempo" } }
                   cues: { type: array, items: { $ref: "#/components/schemas/Cue" } }
                   clients: { type: array, items: { $ref: "#/components/schemas/Client" } }
+                  calm: { type: boolean, description: Operator-controlled calm mode; enabled by default }
+                  operatorColor: { type: [string, "null"], pattern: "^#[0-9a-fA-F]{6}$", description: Operator pulse accent, or null for the black-white-black default; held in room memory until reset or restart }
+                  operatorTempoOverride: { type: boolean, description: Whether stage-set tempo overrides music analysis }
                   seq: { type: integer }
         "401": { $ref: "#/components/responses/Error" }
 
@@ -249,7 +251,13 @@ paths:
       security: [{ stageKey: [] }]
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [bpm], properties: { bpm: { type: number, minimum: 60, maximum: 200 } } } } }
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bpm]
+              properties:
+                bpm: { type: number, minimum: 60, maximum: 600 }
       responses:
         "200": { description: The new tempo segment, content: { application/json: { schema: { $ref: "#/components/schemas/Tempo" } } } }
         "400": { $ref: "#/components/responses/Error" }
@@ -408,7 +416,7 @@ components:
       required: [bpm, b0, bpb]
       description: Beat n of this segment lands at b0 + n * 60000 / bpm. Valid from b0 until the next segment's b0.
       properties:
-        bpm: { type: number }
+        bpm: { type: number, minimum: 60, maximum: 600 }
         b0: { type: number }
         bpb: { type: integer, description: Beats per bar }
 
@@ -425,7 +433,8 @@ components:
           description: |
             beat = one 150 ms beat flash; solid = colour; gradient = linear gradient with 2–5 p.colors;
             strobe = colour flashing at p.hz (at most 2);
-            pulse = colour pulsing on the beat; glow = soft colour (vote leaning, per area);
+            pulse = smooth pulse from black to p.color over two room-tempo beats;
+            glow = soft colour (vote leaning, per area);
             calm = slow soft fade in p.color (calm mode, or the beat laptop went quiet);
             fireworks, ocean, lighters = showpieces, with p.speed and p.intensity;
             blackout = black, wins over everything. Unknown fx: paint p.color.
@@ -460,6 +469,9 @@ components:
         tempo: { $ref: "#/components/schemas/Tempo" }
         tempos: { type: array, items: { $ref: "#/components/schemas/Tempo" } }
         cues: { type: array, items: { $ref: "#/components/schemas/Cue" } }
+        calm: { type: boolean, description: Operator-controlled calm mode; enabled by default }
+        operatorColor: { type: [string, "null"], pattern: "^#[0-9a-fA-F]{6}$", description: Operator pulse accent, or null for the black-white-black default; held in room memory until reset or restart }
+        operatorTempoOverride: { type: boolean, description: Whether stage-set tempo overrides music analysis }
         poll: { type: "null" }
         cfg: { $ref: "#/components/schemas/Cfg" }
         seq: { type: integer }
@@ -473,6 +485,7 @@ components:
         cues: { type: array, items: { $ref: "#/components/schemas/Cue" } }
         beats: { type: array, items: { $ref: "#/components/schemas/Cue" } }
         calm: { type: boolean }
+        operatorColor: { type: [string, "null"], pattern: "^#[0-9a-fA-F]{6}$", description: Operator pulse accent, or null for the black-white-black default }
         cfg: { $ref: "#/components/schemas/Cfg" }
         seq: { type: integer }
 

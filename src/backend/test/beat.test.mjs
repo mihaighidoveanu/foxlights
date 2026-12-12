@@ -61,6 +61,6 @@ test("a tempo change keeps every earlier beat where it was", () => {
 
 test("tempo is clamped to a safe range", () => {
   assert.equal(changeTempo([t120], 10, 0, 1_500).bpm, 60);
-  assert.equal(changeTempo([t120], 400, 0, 1_500).bpm, 200);
+  assert.equal(changeTempo([t120], 800, 0, 1_500).bpm, 600);
   assert.throws(() => changeTempo([t120], Number.NaN, 0, 1_500));
 });

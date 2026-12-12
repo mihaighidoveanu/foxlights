@@ -57,6 +57,7 @@ test("operator: area-only cue, calm mode on and off, tap tempo", async () => {
   assert.deepEqual((await cue.json()).areas, ["pit"]);
 
   const ws = await openSocket(srv.wsUrl);
+  await call("POST", "/api/stage/calm", { on: false }, stage);
   const calmMsg = nextMessage(ws, (m) => m.t === "cue" && m.fx === "calm");
   const on = await (await call("POST", "/api/stage/calm", { on: true }, stage)).json();
   assert.equal(on.calm, true);

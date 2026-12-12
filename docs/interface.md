@@ -19,6 +19,8 @@ This is the contract between the fan and operator pages (frontend) and the serve
 
 The fan page requests location only after the user taps **Use my location**. It matches coordinates against venue outlines in the browser and sends only the resulting area ID; denied, unavailable, or unmatched locations fall back to the manual zone picker.
 
+The default fan pulse is black → white → black, synchronized to the room beat and the poll winner's rhythm. Calm mode starts enabled and is controlled only by the stage operator; phones receive the setting but cannot change it. An operator pulse/strobe cue sets the room's in-memory `operatorColor`; it overrides white until the operator resets it or the backend restarts. Reset also cancels active operator pulse/strobe cues.
+
 **REST and timing.** Phones flash on time even with REST, because everything is sent ahead: the beat grid and beat flashes cover the next 2.5 s, and operator cues start at least 1.5 s ahead. Polling has two costs:
 - A blackout reaches a phone up to one poll later, about 1 s, instead of at once.
 - The server handles one request per phone per second. That is about 300 a second at Hackstage, which is easy; a festival would need several server copies.
@@ -51,7 +53,7 @@ In development, Vite proxies `/ws` and `/api` to `localhost:3000`. In Docker, ng
 
 | Direction | Message | When |
 |---|---|---|
-| phone → server | `{ t: "ping", id: int, t0: number }` | 8 pings, 100 ms apart, on connect; then one every 20 s |
+| phone → server | `{ t: "ping", id: int, t0: number }` | 8 pings, 100 ms apart, on connect; then 3-ping bursts, 100 ms apart, every 15 s |
 | server → phone | `{ t: "pong", id, t0, t1, t2 }` | at once. `t0` is echoed back; `t1` is when the server received the ping and `t2` when it sent the pong |
 
 The phone computes `rtt = (t3 − t0) − (t2 − t1)` and `offset = ((t1 − t0) + (t2 − t3)) / 2`. After the burst, it keeps the median offset of the 3 lowest-rtt samples. On a resync, it accepts a sample only if its rtt is at most 1.5 × the best so far, and moves the offset by at most 5 ms per step unless the change is 50 ms or more. `clock-sync.ts` already does this.
@@ -64,7 +66,7 @@ A ping with a non-integer `id` or a non-numeric `t0` gets no pong.
 
 | Message | Fields | Notes |
 |---|---|---|
-| `hello` | `areaId` or `zone: { c: "L"｜"C"｜"R", r: "F"｜"M"｜"B" }`, `calm: boolean`, optional `deviceId: string` | Sent once, after the socket opens. Send back the `deviceId` from an earlier `welcome` so a reload keeps the same identity and area |
+| `hello` | `areaId` or `zone: { c: "L"｜"C"｜"R", r: "F"｜"M"｜"B" }`, optional `deviceId: string` | Sent once, after the socket opens. Send back the `deviceId` from an earlier `welcome` so a reload keeps the same identity and area |
 | `telemetry` | anything | Accepted and ignored for now |
 | `area.set` | `areaId` or `zone`, as in `hello` | For the "Change" button: updates the phone's area without reconnecting |
 
@@ -72,8 +74,10 @@ A ping with a non-integer `id` or a non-numeric `t0` gets no pong.
 
 | Message | Fields | When |
 |---|---|---|
-| `welcome` | `cid`, `pixel`, `x`, `y`, `roomTime`, `tempo`, `cues`, `poll: null`, `cfg: { pingMs, maxFlashHz, leadMs }`, `seq`; added fields: `deviceId`, `area` (an area id, or `null`), `delayMs` (the area's light delay, to add to every cue time), `tempos` | Reply to `hello`, within 3.5 s |
-| `cue` | `id`, `at`, `fx`, `dur`, `p: { color?, colors?, hz?, speed?, intensity? }`, optional `areas`, `seq` | Ahead of time: show `p.color` from `at` until `at + dur`; gradients use 2–5 colors in `p.colors`. A cue with the same `id` replaces the earlier one. Area cues reach only phones in those areas |
+| `welcome` | `cid`, `pixel`, `x`, `y`, `roomTime`, `tempo`, `tempos`, `cues`, `calm`, `poll: null`, `cfg: { pingMs, maxFlashHz, leadMs }`, `operatorColor`, `seq`; added fields: `deviceId`, `area` (an area id, or `null`), `delayMs` (the area's light delay, to add to every cue time) | Reply to `hello`, within 3.5 s |
+| `cue` | `id`, `at`, `fx`, `dur`, `p: { color?, colors?, hz?, speed?, intensity? }`, optional `areas`, `seq` | Ahead of time: show the selected effect from `at` until `at + dur`; gradients use 2–5 colors in `p.colors`. A cue with the same `id` replaces the earlier one. Area cues reach only phones in those areas |
+| `operator.color` | `color: "#RRGGBB"`, `seq` | Broadcast when an operator fires a pulse/strobe cue; stays the room's pulse accent until reset or backend restart |
+| `operator.color.reset` | `seq` | Clears the room pulse accent and active operator pulse/strobe cues; phones return to black → white → black |
 | `tempo` | `bpm`, `b0`, `bpb`, `seq` | When the tempo changes. The new grid starts at `b0`, a future bar line; beats before `b0` keep the old grid |
 | `heartbeat` | `roomTime`, `seq` | Every 15 s, to keep the connection alive |
 | `error` | `error: string` | When a message is rejected |
@@ -82,13 +86,14 @@ A ping with a non-integer `id` or a non-numeric `t0` gets no pong.
 
 | fx | Meaning |
 |---|---|
-| `beat` | One beat flash, 150 ms long. The server sends one per beat, about 1.5 s ahead. First beat of the bar: `#7CF5C4`; other beats: `#2E8F6E`. Above 120 BPM only every other beat flashes, so a screen never flashes more than twice a second. Beat cues are not repeated in `welcome.cues` |
+| `beat` | One beat flash, 150 ms long. The server sends one per beat, about 1.5 s ahead, using the operator pulse accent or white by default. Calm mode fades and dims these flashes, skipping beats as needed to stay at or below 1 Hz. Above 120 BPM the server sends only every other beat. Beat cues are not repeated in `welcome.cues` |
 | `solid` | Operator colour for `dur` ms, starting on the next bar line at least 1.5 s ahead. No beat flashes are sent while it shows |
-| `gradient` | Static full-screen linear gradient from 2–5 validated `p.colors`, starting on the next bar line |
-| `strobe` | Like `solid`, plus `p.hz`, which is never above 2 |
+| `gradient` | Static full-screen linear gradient from 2–5 validated `p.colors`, starting on the next bar line; the stage UI fixes the first stop to black |
+| `pulse` | Smooth pulse from black to `p.color`, synchronized to the room beat and the crowd poll's selected rhythm. Calm mode dims it and caps it at 1 Hz |
+| `strobe` | Follows room BPM and the crowd's selected rhythm, with `p.hz` as a maximum rate (never above 2 Hz). Calm mode replaces the flash with a dim smooth pulse capped at 1 Hz |
 | `glow` | Soft colour, usually for one area: while a vote is open, each area glows in the colour of the option it leans toward. The beat keeps flashing over it |
-| `calm` | Slow soft fade in `p.color`, starting at once. From the operator's calm mode, or when the beat laptop goes quiet. Ended by the same cue `id` with a `dur` that ends now |
-| `fireworks`, `ocean`, `lighters` | The winning showpiece, sent 10 s ahead, playing for one phrase (8 bars). `p.color`, `p.speed` and `p.intensity` are the AI's settings for this song. Until the frontend draws them, it shows `p.color` |
+| `calm` | Slow dim fade in/out of `p.color` (at most 0.5 Hz and 30% intensity), starting at once. From the operator's calm mode, or when the beat laptop goes quiet. Ended by the same cue `id` with a `dur` that ends now |
+| `fireworks`, `ocean`, `lighters` | The winning showpiece, sent 10 s ahead, playing for one phrase (8 bars). The frontend pulses the operator accent or white, using `p.speed` to follow the selected rhythm |
 | `blackout` | Black for `dur` ms, starting at once. It wins over any other cue |
 
 The current frontend paints the latest running cue, with blackout first. That is all the beat needs, so it already flashes on the beat with no changes.
@@ -100,14 +105,21 @@ The current frontend paints the latest running cue, with blackout first. That is
 | Direction | Message | Fields | Effect |
 |---|---|---|---|
 | stage → server | `room.state` | none | Asks for the current state |
-| stage → server | `cue.fire` | `fx: "solid"｜"gradient"｜"pulse"｜"strobe"｜"glow"`, `dur` (500–60000 ms), `p: { color: "#RRGGBB", colors?: ["#RRGGBB", ...], hz? }` | Broadcasts a `cue` on the next bar |
-| stage → server | `tempo.set` | `bpm` (clamped to 60–200) | Broadcasts a `tempo` for the next bar at least 1.5 s ahead |
+| stage → server | `cue.fire` | `fx: "solid"｜"gradient"｜"pulse"｜"strobe"｜"glow"`, `dur` (500–60000 ms), `p: { color: "#RRGGBB", colors?: ["#RRGGBB", ...], hz? }` | Broadcasts a `cue` on the next bar; pulse/strobe cues also set the room's default pulse accent |
+| stage → server | `operator.color.reset` | none | Clears the accent and active operator pulse/strobe cues, returning fans to black → white → black |
+| stage → server | `tempo.set` | `bpm` (clamped to 60–600) | Sets a manual tempo override and broadcasts the new grid for the next bar |
+| stage → server | `tempo.follow` | none | Clears the manual override; the next beat-laptop analysis sets tempo again |
 | stage → server | `blackout` | none | Broadcasts a `blackout` cue at once |
-| stage → server | `calm.set` | `on: boolean` | Calm mode on or off |
-| stage → server | `tap` | optional `at` (room time) | One tap; from the 4th tap the tempo follows the taps |
-| server → stage | `room.state` | `roomTime`, `tempo`, `tempos`, `cues`, `clients: [{ cid, pixel, x, y, area }]`, `seq` | On connect and on request |
+| stage → server | `calm.set` | `on: boolean` | Stage-only control for calm mode; enabled by default |
+| stage → server | `tap` | optional `at` (room time) | One tap; from the 4th tap the tempo follows the taps and becomes a manual override |
+| server → stage | `room.state` | `roomTime`, `tempo`, `tempos`, `cues`, `clients: [{ cid, pixel, x, y, area }]`, `calm`, `operatorColor`, `operatorTempoOverride`, `seq` | On connect and on request |
 | server → stage | `clients` | `clients`, `seq` | When a phone joins, leaves or changes area |
-| server → stage | `cue`, `tempo`, `heartbeat`, `error` | as for fans | |
+| server → stage | `cue`, `tempo`, `operator.color`, `operator.color.reset`, `heartbeat`, `error` | as for fans | |
+| server → stage | `tempo.mode` | `manual: boolean`, `seq` | Reports whether manual tempo overrides music analysis |
+
+A stage-set tempo stays authoritative while the beat laptop continues sending mood, section, and breakdown analysis. Use **Follow music tempo** to let the next valid laptop analysis update the beat grid again.
+The stage exposes a BPM slider and numeric input (60–600 BPM); both show pending tempo changes scheduled for the next bar. At high tempos the backend skips enough beat flashes to remain at or below 2 Hz.
+The live crowd dots follow scheduled cues, each client's area color, room tempo, and operator calm setting.
 
 ## Poll API (HTTP, JSON)
 
@@ -116,8 +128,8 @@ All three endpoints return a **poll view**:
 ```json
 {
   "pollId": "poll-1",
-  "question": "Which color sequence should lead the strobe?",
-  "options": [{ "label": "Coral → Mint → Lemon", "color": "#FF806E", "strobeOrder": [0, 1, 2] }],
+  "question": "What should the crowd light up next?",
+  "options": [{ "label": "Fireworks", "color": "#FF6A3D", "speed": 0.8, "strobeOrder": [0, 2, 1] }],
   "counts": [0, 1, 0],
   "closesAt": 52000, "locksAt": 52000, "playsAt": 62000, "serverNow": 40000, "remainingMs": 12000,
   "status": "open | closing | closed",
@@ -140,7 +152,7 @@ All three endpoints return a **poll view**:
 
 - **When:** on the organizer's timer (`voteEveryMs`), or when the organizer starts one. The beat laptop first listens for `listenMs` (10 s); fans see nothing different meanwhile.
 - **Default timer:** one poll every 15 minutes (`voteEveryMs: 900000`).
-- **Options:** two showpieces out of Fireworks, Ocean and Lighters, picked by the AI to suit the song. Each option has `id`, `label`, `color`, `speed` and `intensity`; `strobeOrder` stays for the current frontend. Without AI picks, the mood decides: Lighters and Ocean for calm songs, Fireworks and Ocean for loud ones.
+- **Options:** two showpieces out of Fireworks, Ocean and Lighters, picked by the AI to suit the song. Winning `speed` ≥ 0.6 pulses every beat, ≥ 0.3 every two beats, otherwise every four beats; fast tempos are capped at 2 Hz. Pulses use white by default, or the operator's persistent accent. `strobeOrder` remains in the API for compatibility but no longer drives phone pulse colors. Without AI picks, the mood decides: Lighters and Ocean for calm songs, Fireworks and Ocean for loud ones.
 - **Timing:** the winner plays at `playsAt`: the breakdown the laptop predicts, or the phrase line at the end of `maxBreakdownWaitMs`. Votes can change until `locksAt`, 10 s before. Then every phone gets the showpiece cue ahead of time.
 - **Between votes:** `reinitialize` answers 404 "No vote right now.". **This is the one change the current frontend notices:** it shows that text as an error until it treats 404 as "no vote now, ask again later".
 

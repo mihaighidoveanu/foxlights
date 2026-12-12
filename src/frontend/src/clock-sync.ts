@@ -6,6 +6,7 @@ interface PingSample {
 interface PendingPing {
   t0: number;
   resync: boolean;
+  batch?: number;
 }
 
 export class ClockSync {
@@ -16,6 +17,11 @@ export class ClockSync {
   private currentOffset = 0;
   private bestRtt = Number.POSITIVE_INFINITY;
   private latestRtt = Number.POSITIVE_INFINITY;
+  private synchronizedValue = false;
+  private nextResyncBatch = 0;
+  private currentResyncBatch = 0;
+  private resyncResponses = 0;
+  private readonly resyncBurstTimers = new Set<number>();
   private resyncTimer: number | undefined;
   private readonly readyPromise: Promise<void>;
   private resolveReady!: () => void;
@@ -32,7 +38,7 @@ export class ClockSync {
   }
 
   get synchronized() {
-    return this.burstResponses === 8;
+    return this.synchronizedValue;
   }
 
   get offset() {
@@ -59,25 +65,46 @@ export class ClockSync {
       if (index < 7) await new Promise((resolve) => window.setTimeout(resolve, 100));
     }
 
+    window.clearInterval(this.resyncTimer);
+    this.resyncTimer = window.setInterval(() => this.startResyncBurst(), 15_000);
     await Promise.race([
       this.readyPromise,
       new Promise<void>((resolve) => window.setTimeout(resolve, 3_000)),
     ]);
-    if (this.burstResponses !== 8) throw new Error("Clock synchronization timed out.");
-
-    this.resyncTimer = window.setInterval(() => this.sendPing(true), 20_000);
+    this.synchronizedValue ||= this.burstResponses === 8;
   }
 
   close() {
     this.socket.removeEventListener("message", this.onMessage);
     window.clearInterval(this.resyncTimer);
+    for (const timer of this.resyncBurstTimers) window.clearTimeout(timer);
+    this.resyncBurstTimers.clear();
   }
 
-  private sendPing(resync: boolean) {
+  private startResyncBurst() {
+    const batch = ++this.nextResyncBatch;
+    this.currentResyncBatch = batch;
+    this.resyncResponses = 0;
+    this.sendPing(true, batch);
+    for (let index = 1; index < 3; index += 1) {
+      let timer = 0;
+      timer = window.setTimeout(() => {
+        this.resyncBurstTimers.delete(timer);
+        this.sendPing(true, batch);
+      }, index * 100);
+      this.resyncBurstTimers.add(timer);
+    }
+  }
+
+  private sendPing(resync: boolean, batch?: number) {
     if (this.socket.readyState !== WebSocket.OPEN) return;
+    const now = performance.now();
+    for (const [id, ping] of this.pending) {
+      if (now - ping.t0 > 10_000) this.pending.delete(id);
+    }
     const id = ++this.nextId;
-    const t0 = performance.now();
-    this.pending.set(id, { t0, resync });
+    const t0 = now;
+    this.pending.set(id, { t0, resync, batch });
     this.socket.send(JSON.stringify({ t: "ping", id, t0 }));
   }
 
@@ -110,6 +137,13 @@ export class ClockSync {
           : offset;
         this.bestRtt = Math.min(this.bestRtt, rtt);
       }
+      if (ping.batch === this.currentResyncBatch) {
+        this.resyncResponses += 1;
+        if (this.resyncResponses >= 3) {
+          this.synchronizedValue = true;
+          this.resolveReady();
+        }
+      }
       return;
     }
 
@@ -121,6 +155,7 @@ export class ClockSync {
     if (this.burstResponses === 8) {
       const offsets = this.samples.map(({ offset }) => offset).sort((a, b) => a - b);
       this.currentOffset = offsets[Math.floor(offsets.length / 2)] ?? 0;
+      this.synchronizedValue = true;
       this.resolveReady();
     }
   };

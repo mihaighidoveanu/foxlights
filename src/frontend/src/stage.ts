@@ -6,6 +6,7 @@ interface StageClient {
   pixel: number;
   x: number;
   y: number;
+  area?: string | null;
 }
 
 interface StageCue {
@@ -13,7 +14,14 @@ interface StageCue {
   at: number;
   dur: number;
   fx: string;
-  p: { color?: string; colors?: string[] };
+  areas?: string[];
+  p: { color?: string; colors?: string[]; hz?: number; speed?: number };
+}
+
+interface StageTempo {
+  bpm: number;
+  b0: number;
+  bpb: number;
 }
 
 const app = document.querySelector<HTMLDivElement>("#app");
@@ -67,19 +75,36 @@ function renderStage() {
               <option value="solid">Solid</option>
               <option value="gradient">Custom gradient</option>
               <option value="glow">Glow</option>
-              <option value="pulse">Pulse</option>
+              <option value="pulse" selected>Pulse (smooth, music-synced)</option>
               <option value="strobe">Strobe (max 2 Hz)</option>
             </select>
           </label>
-          <label>Start color <input id="cue-color" type="color" value="#7cf5c4" /></label>
-          <label id="gradient-end-field" hidden>End color <input id="cue-end-color" type="color" value="#6fd3ff" /></label>
+          <label>Background
+            <span class="fixed-black"><i aria-hidden="true"></i>Black (#000000), fixed</span>
+          </label>
+          <label>Pulse / flash color <input id="cue-color" type="color" value="#ffffff" /></label>
+          <button class="secondary-button" id="reset-pulse-color" type="button">Reset pulse color</button>
+          <label id="strobe-rate-field" hidden>Flash rate
+            <select id="cue-hz">
+              <option value="1">1 Hz</option>
+              <option value="2">2 Hz</option>
+            </select>
+          </label>
           <div class="cue-preview" id="cue-preview" aria-label="Cue color preview"></div>
+          <p class="control-status">Default pulse: black → white → black, on the crowd's chosen rhythm. A selected color overrides white until reset. BPM supports 60–600; calm mode is operator-controlled and enabled by default.</p>
           <label>Duration (seconds) <input id="cue-duration" type="number" min="1" max="60" value="6" /></label>
           <button id="apply-cue" type="button">Apply cue on next bar</button>
           <p class="control-status" id="cue-status" role="status">Cue changes apply when you change a field.</p>
-          <label>Tempo (BPM) <input id="tempo-bpm" type="number" min="60" max="180" value="124" /></label>
+          <label>Tempo / BPM
+            <output class="tempo-readout" id="tempo-readout" aria-live="polite">124 BPM</output>
+            <span class="tempo-inputs">
+              <input id="tempo-range" type="range" min="60" max="600" step="0.1" value="124" aria-label="Tempo slider" />
+              <input id="tempo-bpm" type="number" min="60" max="600" step="0.1" value="124" aria-label="Tempo in BPM" />
+            </span>
+          </label>
+          <button class="secondary-button" id="follow-music-tempo" type="button">Follow music tempo</button>
           <button id="tap-tempo" type="button">Tap tempo</button>
-          <p class="control-status" id="tempo-status" role="status">Change the value to update tempo.</p>
+          <p class="control-status" id="tempo-status" role="status">Set a BPM to override music tempo.</p>
           <button id="calm-toggle" type="button" aria-pressed="false">Enable calm mode</button>
           <section class="poll-controls" aria-labelledby="poll-controls-title">
             <h3 id="poll-controls-title">Crowd poll</h3>
@@ -116,12 +141,16 @@ function renderStage() {
   const clock = new ClockSync(socket);
   const clients = new Map<string, StageClient>();
   const cues: StageCue[] = [];
+  let tempos: StageTempo[] = [];
   const status = document.querySelector<HTMLElement>("#stage-status");
   const crowdCanvas = document.querySelector<HTMLCanvasElement>("#crowd-grid");
   const context = crowdCanvas?.getContext("2d");
   const controlStatus = document.querySelector<HTMLElement>("#cue-status");
   const tempoStatus = document.querySelector<HTMLElement>("#tempo-status");
   let roomReady = false;
+  let operatorColor: string | null = null;
+  let calmMode = true;
+  let manualTempoOverride = false;
   let clockFailed = false;
   let tapTimes: number[] = [];
 
@@ -130,23 +159,52 @@ function renderStage() {
       .forEach((control) => { control.disabled = !enabled; });
   }
 
+  function updateTempoControls(bpm: number, source: "number" | "range" | "server" = "server") {
+    if (!Number.isFinite(bpm) || bpm < 60 || bpm > 600) return;
+    const value = String(Number(bpm.toFixed(1)));
+    const numberInput = document.querySelector<HTMLInputElement>("#tempo-bpm");
+    const rangeInput = document.querySelector<HTMLInputElement>("#tempo-range");
+    const readout = document.querySelector<HTMLOutputElement>("#tempo-readout");
+    if (source !== "number" && numberInput) numberInput.value = value;
+    if (source !== "range" && rangeInput) rangeInput.value = value;
+    if (readout) readout.textContent = `${value} BPM`;
+  }
+
+  function sendTempo(bpm: number) {
+    const value = Number(bpm.toFixed(1));
+    if (socket.readyState === WebSocket.OPEN && Number.isFinite(value) && value >= 60 && value <= 600) {
+      updateTempoControls(value);
+      socket.send(JSON.stringify({ t: "tempo.set", bpm: value }));
+      if (tempoStatus) tempoStatus.textContent = "Sending manual tempo for the next bar…";
+    } else if (tempoStatus) {
+      tempoStatus.textContent = "Enter a tempo between 60 and 600 BPM.";
+    }
+  }
+
   function updateCuePreview() {
-    const color = document.querySelector<HTMLInputElement>("#cue-color")?.value ?? "#7cf5c4";
-    const endColor = document.querySelector<HTMLInputElement>("#cue-end-color")?.value ?? "#6fd3ff";
+    const color = document.querySelector<HTMLInputElement>("#cue-color")?.value ?? "#ffffff";
     const effect = document.querySelector<HTMLSelectElement>("#cue-effect")?.value;
     const preview = document.querySelector<HTMLElement>("#cue-preview");
-    const endField = document.querySelector<HTMLElement>("#gradient-end-field");
-    if (preview) preview.style.background = effect === "gradient" ? `linear-gradient(135deg, ${color}, ${endColor})` : color;
-    if (endField) endField.hidden = effect !== "gradient";
+    const rateField = document.querySelector<HTMLElement>("#strobe-rate-field");
+    if (preview) {
+      preview.style.background = effect === "gradient" || effect === "pulse" || effect === "strobe"
+        ? `linear-gradient(135deg, #000000, ${color})`
+        : color;
+    }
+    if (rateField) rateField.hidden = effect !== "strobe";
   }
 
   function applyCue() {
-    const effect = document.querySelector<HTMLSelectElement>("#cue-effect")?.value ?? "solid";
+    const effect = document.querySelector<HTMLSelectElement>("#cue-effect")?.value ?? "pulse";
     const color = document.querySelector<HTMLInputElement>("#cue-color")?.value;
-    const endColor = document.querySelector<HTMLInputElement>("#cue-end-color")?.value;
+    const hz = Number(document.querySelector<HTMLSelectElement>("#cue-hz")?.value);
     const durationSeconds = Number(document.querySelector<HTMLInputElement>("#cue-duration")?.value);
     if (!color || !Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 60) {
       if (controlStatus) controlStatus.textContent = "Choose a duration between 1 and 60 seconds.";
+      return;
+    }
+    if (effect === "strobe" && hz !== 1 && hz !== 2) {
+      if (controlStatus) controlStatus.textContent = "Choose a flash rate of 1 or 2 Hz.";
       return;
     }
     if (socket.readyState !== WebSocket.OPEN) {
@@ -154,14 +212,29 @@ function renderStage() {
       return;
     }
     const p: StageCue["p"] = { color };
-    if (effect === "gradient" && endColor) p.colors = [color, endColor];
+    if (effect === "gradient") p.colors = ["#000000", color];
+    if (effect === "strobe") p.hz = hz;
     socket.send(JSON.stringify({ t: "cue.fire", fx: effect, dur: durationSeconds * 1_000, p }));
     if (controlStatus) controlStatus.textContent = "Cue sent; it will begin on the next bar.";
+  }
+
+  function resetPulseColor() {
+    if (socket.readyState !== WebSocket.OPEN) {
+      if (controlStatus) controlStatus.textContent = "Room disconnected; pulse color was not reset.";
+      return;
+    }
+    socket.send(JSON.stringify({ t: "operator.color.reset" }));
+    if (controlStatus) controlStatus.textContent = "Pulse color reset to white; the crowd rhythm is unchanged.";
   }
 
   function setCalmMode(enabled: boolean) {
     if (socket.readyState !== WebSocket.OPEN) return;
     socket.send(JSON.stringify({ t: "calm.set", on: enabled }));
+    calmMode = enabled;
+    updateCalmControl(enabled);
+  }
+
+  function updateCalmControl(enabled: boolean) {
     const calmButton = document.querySelector<HTMLButtonElement>("#calm-toggle");
     if (calmButton) {
       calmButton.textContent = enabled ? "Disable calm mode" : "Enable calm mode";
@@ -200,6 +273,7 @@ function renderStage() {
             pixel: value.pixel,
             x: value.x,
             y: value.y,
+            area: typeof value.area === "string" ? value.area : null,
           });
         }
         const count = document.querySelector<HTMLElement>("#client-count");
@@ -208,31 +282,73 @@ function renderStage() {
       if (Array.isArray(message.cues)) {
         cues.splice(0, cues.length, ...message.cues.filter(isStageCue));
       }
-      if (message.t === "room.state" && isRecord(message.tempo) && typeof message.tempo.bpm === "number") {
-        const bpm = document.querySelector<HTMLInputElement>("#tempo-bpm");
-        if (bpm) bpm.value = String(message.tempo.bpm);
+      if (message.t === "room.state") {
+        tempos = Array.isArray(message.tempos) ? message.tempos.filter(isStageTempo) : [];
+        const latestTempo = Array.isArray(message.tempos) ? message.tempos.filter(isStageTempo).at(-1) : undefined;
+        const currentTempo = isRecord(message.tempo) && typeof message.tempo.bpm === "number"
+          ? message.tempo.bpm
+          : undefined;
+        if (latestTempo) updateTempoControls(latestTempo.bpm);
+        else if (currentTempo !== undefined) updateTempoControls(currentTempo);
+        calmMode = message.calm === true;
+        updateCalmControl(calmMode);
       }
-      if (message.t === "room.state" && typeof message.calm === "boolean") {
-        const calmButton = document.querySelector<HTMLButtonElement>("#calm-toggle");
-        if (calmButton) {
-          calmButton.textContent = message.calm ? "Disable calm mode" : "Enable calm mode";
-          calmButton.setAttribute("aria-pressed", String(message.calm));
-        }
+      if (message.t === "room.state") {
+        manualTempoOverride = message.operatorTempoOverride === true;
+        const followButton = document.querySelector<HTMLButtonElement>("#follow-music-tempo");
+        if (followButton) followButton.disabled = !manualTempoOverride;
+        if (tempoStatus) tempoStatus.textContent = manualTempoOverride
+          ? "Manual tempo override is active."
+          : "Following music tempo; set a BPM to override.";
+      }
+      if (message.t === "room.state" && (isHexColor(message.operatorColor) || message.operatorColor === null)) {
+        operatorColor = isHexColor(message.operatorColor) ? message.operatorColor : null;
+        const color = document.querySelector<HTMLInputElement>("#cue-color");
+        if (color) color.value = operatorColor ?? "#ffffff";
+        updateCuePreview();
       }
       roomReady = true;
       return;
     }
+    if (message.t === "operator.color" && isHexColor(message.color)) {
+      operatorColor = message.color;
+      const color = document.querySelector<HTMLInputElement>("#cue-color");
+      if (color) color.value = message.color;
+      updateCuePreview();
+    }
+    if (message.t === "operator.color.reset") {
+      operatorColor = null;
+      const color = document.querySelector<HTMLInputElement>("#cue-color");
+      if (color) color.value = "#ffffff";
+      for (let index = cues.length - 1; index >= 0; index -= 1) {
+        if (cues[index].fx === "pulse" || cues[index].fx === "strobe") cues.splice(index, 1);
+      }
+      updateCuePreview();
+    }
     if (message.t === "cue" && isStageCue(message)) {
-      const previousIndex = cues.findIndex((cue) => cue.id === message.id);
-      if (previousIndex >= 0) cues[previousIndex] = message;
-      else cues.push(message);
+      const now = clock.roomNow();
+      cues.splice(0, cues.length, ...cues.filter((cue) => cue.id !== message.id && cue.at + cue.dur >= now), message);
+      if (message.fx === "calm") {
+        calmMode = cues.some((cue) => cue.fx === "calm" && cue.at <= now && now < cue.at + cue.dur);
+        updateCalmControl(calmMode);
+      }
       if (controlStatus) controlStatus.textContent = `${message.fx} cue scheduled.`;
       return;
     }
     if (message.t === "tempo" && typeof message.bpm === "number") {
-      const bpm = document.querySelector<HTMLInputElement>("#tempo-bpm");
-      if (bpm) bpm.value = String(message.bpm);
-      if (tempoStatus) tempoStatus.textContent = `Tempo updated to ${message.bpm} BPM.`;
+      if (isStageTempo(message)) tempos = [...tempos.filter((segment) => segment.b0 < message.b0), message];
+      updateTempoControls(message.bpm);
+      if (tempoStatus) tempoStatus.textContent = manualTempoOverride
+        ? `Manual tempo set to ${message.bpm} BPM; it starts on the next bar.`
+        : `Music tempo updated to ${message.bpm} BPM.`;
+    }
+    if (message.t === "tempo.mode" && typeof message.manual === "boolean") {
+      manualTempoOverride = message.manual;
+      const followButton = document.querySelector<HTMLButtonElement>("#follow-music-tempo");
+      if (followButton) followButton.disabled = !manualTempoOverride;
+      if (tempoStatus) tempoStatus.textContent = manualTempoOverride
+        ? "Manual tempo override is active."
+        : "Following music tempo; it updates on the next analysis.";
     }
     if (message.t === "error" && typeof message.error === "string" && status) {
       if (controlStatus) controlStatus.textContent = message.error;
@@ -244,23 +360,29 @@ function renderStage() {
     if (status) status.textContent = "Disconnected. Check the stage key and reload.";
   });
 
-  document.querySelectorAll<HTMLInputElement | HTMLSelectElement>("#cue-effect, #cue-color, #cue-end-color, #cue-duration")
+  document.querySelectorAll<HTMLInputElement | HTMLSelectElement>("#cue-effect, #cue-color, #cue-hz, #cue-duration")
     .forEach((control) => control.addEventListener("change", () => {
       updateCuePreview();
       applyCue();
     }));
   document.querySelector("#apply-cue")?.addEventListener("click", applyCue);
+  document.querySelector("#reset-pulse-color")?.addEventListener("click", resetPulseColor);
   updateCuePreview();
   setControlsEnabled(false);
 
-  document.querySelector("#tempo-bpm")?.addEventListener("change", () => {
-    const bpm = Number(document.querySelector<HTMLInputElement>("#tempo-bpm")?.value);
-    if (socket.readyState === WebSocket.OPEN && Number.isFinite(bpm) && bpm >= 60 && bpm <= 180) {
-      socket.send(JSON.stringify({ t: "tempo.set", bpm }));
-      if (tempoStatus) tempoStatus.textContent = "Tempo change queued for the next bar.";
-    } else if (tempoStatus) {
-      tempoStatus.textContent = "Enter a tempo between 60 and 180 BPM.";
+  const tempoInput = document.querySelector<HTMLInputElement>("#tempo-bpm");
+  const tempoRange = document.querySelector<HTMLInputElement>("#tempo-range");
+  tempoInput?.addEventListener("input", () => updateTempoControls(Number(tempoInput.value), "number"));
+  tempoInput?.addEventListener("change", () => sendTempo(Number(tempoInput.value)));
+  tempoRange?.addEventListener("input", () => updateTempoControls(Number(tempoRange.value), "range"));
+  tempoRange?.addEventListener("change", () => sendTempo(Number(tempoRange.value)));
+  document.querySelector("#follow-music-tempo")?.addEventListener("click", () => {
+    if (socket.readyState !== WebSocket.OPEN) {
+      if (tempoStatus) tempoStatus.textContent = "Room disconnected; music tempo was not restored.";
+      return;
     }
+    socket.send(JSON.stringify({ t: "tempo.follow" }));
+    if (tempoStatus) tempoStatus.textContent = "Following music tempo after its next analysis.";
   });
   document.querySelector("#tap-tempo")?.addEventListener("click", () => {
     if (socket.readyState !== WebSocket.OPEN || !clock.synchronized) {
@@ -349,23 +471,72 @@ function renderStage() {
         context.stroke();
       }
       const activeCues = cues.filter((item) => item.at <= now && now < item.at + item.dur);
-      const cue = activeCues.find((item) => item.fx === "blackout") ?? activeCues.at(-1);
-      let cueColor: string | CanvasGradient = cue?.fx === "blackout" ? "#000000" : cue?.p.color ?? "#7cf5c4";
-      let shadowColor = typeof cueColor === "string" ? cueColor : "#7cf5c4";
-      if (cue?.fx === "gradient" && cue.p.colors && cue.p.colors.length >= 2) {
+      const blackout = activeCues.find((item) => item.fx === "blackout");
+      const calmActive = calmMode || activeCues.some((item) => item.fx === "calm");
+      const tempo = tempos.filter((segment) => segment.b0 <= now).at(-1) ?? tempos[0];
+      const bpm = tempo?.bpm ?? 120;
+      const beatStart = tempo?.b0 ?? 0;
+      const pulse = (beats: number, maxHz: number, smooth: boolean, peak: number) => {
+        const beatsPerPulse = Math.max(beats, Math.ceil(bpm / (60 * maxHz)));
+        const period = (60_000 / bpm) * beatsPerPulse;
+        const phase = (Math.max(0, now - beatStart) % period) / period;
+        return smooth ? peak * (0.5 - 0.5 * Math.cos(phase * Math.PI * 2)) : phase < 0.6 ? peak : 0;
+      };
+      const beatColor = operatorColor ?? "#ffffff";
+      const calmColor = operatorColor ?? "#6E5BA8";
+      const calmIntensity = pulse(4, 0.5, true, 0.3);
+      const gradients = new Map<string, CanvasGradient>();
+      const gradient = (cue: StageCue) => {
         const colors = cue.p.colors;
-        const gradient = context.createLinearGradient(0, 0, width, height);
-        colors.forEach((stop, index) => {
-          gradient.addColorStop(index / (colors.length - 1), stop);
-        });
-        cueColor = gradient;
-        shadowColor = colors[0];
-      }
+        if (!colors || colors.length < 2) return "#000000";
+        const existing = gradients.get(cue.id);
+        if (existing) return existing;
+        const fill = context.createLinearGradient(0, 0, width, height);
+        colors.forEach((stop, index) => fill.addColorStop(index / (colors.length - 1), stop));
+        gradients.set(cue.id, fill);
+        return fill;
+      };
+      const drawCue = (cue: StageCue | undefined, client: StageClient): { color: string | CanvasGradient; shadow: string; intensity: number } => {
+        if (blackout) return { color: "#000000", shadow: "#000000", intensity: 0 };
+        const areaCue = activeCues.filter((item) => item.areas?.includes(client.area ?? "")).at(-1);
+        const selected = areaCue ?? cue;
+        if (!selected) {
+          return calmActive
+            ? { color: scaleFromBlack(calmColor, calmIntensity), shadow: calmColor, intensity: calmIntensity }
+            : { color: scaleFromBlack(beatColor, pulse(1, 2, true, 1)), shadow: beatColor, intensity: 1 };
+        }
+        if (selected.fx === "gradient") return { color: gradient(selected), shadow: selected.p.colors?.[0] ?? "#000000", intensity: 1 };
+        if (selected.fx === "calm") return { color: scaleFromBlack(calmColor, calmIntensity), shadow: calmColor, intensity: calmIntensity };
+        if (selected.fx === "beat") {
+          const color = selected.p.color ?? beatColor;
+          const intensity = calmActive
+            ? 0.4 * (0.5 - 0.5 * Math.cos(Math.max(0, now - selected.at) / Math.max(1, selected.dur) * Math.PI * 2))
+            : 1;
+          return { color: scaleFromBlack(color, intensity), shadow: color, intensity };
+        }
+        if (["fireworks", "ocean", "lighters"].includes(selected.fx)) {
+          const color = operatorColor ?? "#FFFFFF";
+          const beats = selected.p.speed === undefined ? 1 : selected.p.speed >= 0.6 ? 1 : selected.p.speed >= 0.3 ? 2 : 4;
+          const intensity = pulse(beats, calmActive ? 1 : 2, true, calmActive ? 0.4 : 1);
+          return { color: scaleFromBlack(color, intensity), shadow: color, intensity };
+        }
+        if (selected.fx === "pulse" || selected.fx === "strobe") {
+          const color = selected.p.color ?? beatColor;
+          const intensity = selected.fx === "strobe" && !calmActive
+            ? pulse(1, selected.p.hz ?? 2, false, 1)
+            : pulse(1, calmActive ? 1 : 2, calmActive || selected.fx !== "strobe", calmActive ? 0.4 : 1);
+          return { color: scaleFromBlack(color, intensity), shadow: color, intensity };
+        }
+        const color = selected.p.color ?? "#000000";
+        return { color, shadow: color, intensity: 1 };
+      };
+      const globalCue = blackout ?? activeCues.filter((item) => !item.areas).at(-1);
       for (const client of clients.values()) {
+        const rendered = drawCue(globalCue, client);
         context.beginPath();
-        context.fillStyle = cueColor;
-        context.shadowBlur = cue ? 16 : 7;
-        context.shadowColor = shadowColor;
+        context.fillStyle = rendered.color;
+        context.shadowBlur = rendered.intensity > 0 ? 16 * rendered.intensity : 0;
+        context.shadowColor = rendered.shadow;
         context.arc(client.x * width, client.y * height, 5, 0, Math.PI * 2);
         context.fill();
       }
@@ -388,11 +559,32 @@ function isStageCue(value: unknown): value is StageCue {
     && typeof value.dur === "number"
     && typeof value.fx === "string"
     && isRecord(value.p)
+    && (value.areas === undefined || (Array.isArray(value.areas) && value.areas.every((area) => typeof area === "string")))
+    && (value.fx === "blackout" || (typeof value.p.color === "string" && /^#[\da-f]{6}$/i.test(value.p.color)))
+    && (value.p.hz === undefined || (typeof value.p.hz === "number" && Number.isFinite(value.p.hz) && value.p.hz > 0 && value.p.hz <= 2))
+    && (value.p.speed === undefined || (typeof value.p.speed === "number" && Number.isFinite(value.p.speed) && value.p.speed >= 0 && value.p.speed <= 1))
     && (value.p.colors === undefined
       || (Array.isArray(value.p.colors) && value.p.colors.length >= 2 && value.p.colors.length <= 5
         && value.p.colors.every((color) => typeof color === "string" && /^#[\da-f]{6}$/i.test(color))));
 }
 
+function isStageTempo(value: unknown): value is StageTempo {
+  return isRecord(value)
+    && typeof value.bpm === "number" && Number.isFinite(value.bpm) && value.bpm > 0
+    && typeof value.b0 === "number" && Number.isFinite(value.b0)
+    && typeof value.bpb === "number" && Number.isFinite(value.bpb) && value.bpb > 0;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function isHexColor(value: unknown): value is string {
+  return typeof value === "string" && /^#[\da-f]{6}$/i.test(value);
+}
+
+function scaleFromBlack(color: string, intensity: number) {
+  const scale = Math.max(0, Math.min(1, intensity));
+  const channels = [1, 3, 5].map((offset) => Math.round(Number.parseInt(color.slice(offset, offset + 2), 16) * scale));
+  return `rgb(${channels[0]}, ${channels[1]}, ${channels[2]})`;
 }

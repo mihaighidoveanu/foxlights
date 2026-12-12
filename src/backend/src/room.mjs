@@ -41,8 +41,8 @@ export function createRoom({
   bpm = 120,
   bpb = 4,
   lead = 1_500,
-  beatColor = "#7CF5C4",
-  offBeatColor = "#2E8F6E",
+  beatColor = "#FFFFFF",
+  offBeatColor = "#FFFFFF",
   calmColor = "#6E5BA8",
   flashMs = 150,
   restSeenMs = REST_SEEN_MS,
@@ -54,16 +54,16 @@ export function createRoom({
 
   const startAt = roomNow() + lead;
   const segments = [{ bpm, b0: startAt, bpb }];
-  // Running cues sent to late joiners. The beat itself is not a running cue:
-  // the frontend paints any running cue as a solid colour, so the beat goes
-  // out as short "beat" flash cues, each sent ahead by at most the lead time.
+  // Running cues go to late joiners; beat flashes are transient events sent separately.
   const cues = [];
   let lastFlashAt = Number.NEGATIVE_INFINITY;
   const connections = new Set();
-  const devices = new Map(); // deviceId -> { cid, pixel, area, lastSeen, calm }
+  const devices = new Map(); // deviceId -> { cid, pixel, area, lastSeen }
   let pixels = 0;
   let cueCount = 0;
   let seq = 0;
+  let operatorColor = null;
+  let operatorTempoOverride = false;
   let operatorCalm = null; // the running calm cue the operator turned on
   let sourceCalm = null;   // the calm cue started because the beat laptop went quiet
   let taps = [];
@@ -137,17 +137,17 @@ export function createRoom({
     }
   }
 
-  /** Whole-crowd cues pause the beat; area cues and glows let it run underneath. */
-  const pausesBeat = (c) => !c.areas && c.fx !== "glow";
+  /** Whole-crowd cues pause the beat; calm, area cues and glows let it run underneath. */
+  const pausesBeat = (c) => !c.areas && c.fx !== "glow" && c.fx !== "calm";
 
   /** The flash cue for a beat at room time `at`, or null if it should not flash. */
   function beatFlash(at) {
     const seg = tempoAt(segments, at);
     const n = Math.round((at - seg.b0) / beatMs(seg));
-    const everyOther = beatMs(seg) < 1_000 / MAX_FLASH_HZ - 1e-6;
-    if (everyOther && n % 2 !== 0) return null;
+    const flashStride = Math.max(1, Math.ceil(seg.bpm / (60 * MAX_FLASH_HZ)));
+    if (n % flashStride !== 0) return null;
     if (cues.some((c) => pausesBeat(c) && c.at <= at && at < c.at + c.dur)) return null;
-    const color = n % seg.bpb === 0 ? beatColor : offBeatColor;
+    const color = operatorColor ?? (n % seg.bpb === 0 ? beatColor : offBeatColor);
     return { id: `beat-${Math.round(at)}`, at, fx: "beat", dur: flashMs, p: { color } };
   }
 
@@ -190,7 +190,7 @@ export function createRoom({
   const announceClients = () => broadcast({ t: "clients", clients: clientList() }, "stage");
 
   function roomState() {
-    return { t: "room.state", roomTime: roomNow(), tempo: tempo(), tempos: segments.map((s) => ({ ...s })), cues: activeCues(), clients: clientList(), calm: Boolean(operatorCalm || sourceCalm), seq };
+    return { t: "room.state", roomTime: roomNow(), tempo: tempo(), tempos: segments.map((s) => ({ ...s })), cues: activeCues(), clients: clientList(), calm: Boolean(operatorCalm || sourceCalm), operatorColor, operatorTempoOverride, seq };
   }
 
   function checkAreas(areas) {
@@ -218,7 +218,19 @@ export function createRoom({
     if (fx === "strobe") p.hz = Math.min(MAX_FLASH_HZ, Number(msg.p?.hz) > 0 ? Number(msg.p.hz) : MAX_FLASH_HZ);
     const cue = { id: `cue-${++cueCount}`, at: cueTime(segments, roomNow(), { lead }), fx, dur, p };
     if (areas) cue.areas = areas;
+    if (fx === "pulse" || fx === "strobe") {
+      operatorColor = color;
+      broadcast({ t: "operator.color", color });
+    }
     return addCue(cue);
+  }
+
+  function resetOperatorColor() {
+    operatorColor = null;
+    for (let i = cues.length - 1; i >= 0; i -= 1) {
+      if (cues[i].fx === "pulse" || cues[i].fx === "strobe") cues.splice(i, 1);
+    }
+    broadcast({ t: "operator.color.reset" });
   }
 
   function blackout() {
@@ -227,7 +239,15 @@ export function createRoom({
 
   function setTempo(newBpm) {
     if (newBpm === null || newBpm === "" || !Number.isFinite(Number(newBpm))) throw new RoomError("bpm must be a number.");
-    return pushSegment(changeTempo(segments, Number(newBpm), roomNow(), lead));
+    operatorTempoOverride = true;
+    const segment = pushSegment(changeTempo(segments, Number(newBpm), roomNow(), lead));
+    broadcast({ t: "tempo.mode", manual: true }, "stage");
+    return segment;
+  }
+
+  function followMusicTempo() {
+    operatorTempoOverride = false;
+    broadcast({ t: "tempo.mode", manual: false }, "stage");
   }
 
   const startCalm = (id) => addCue({ id, at: roomNow(), fx: "calm", dur: OPEN_ENDED_MS, p: { color: calmColor } });
@@ -251,6 +271,8 @@ export function createRoom({
     return operatorCalm ? copyCue(operatorCalm) : null;
   }
 
+  setCalm(true);
+
   /** Tap tempo: four or more taps set the tempo in phase with the taps. */
   function tap(at = roomNow()) {
     if (!Number.isFinite(at)) throw new RoomError("at must be a room time in ms.");
@@ -265,7 +287,10 @@ export function createRoom({
     const last = taps.at(-1);
     const earliest = roomNow() + lead;
     const b0 = last + Math.ceil((earliest - last) / beat - 1e-9) * beat;
-    return { taps: taps.length, tempo: pushSegment({ bpm: tapBpm, b0, bpb: tempo().bpb }) };
+    operatorTempoOverride = true;
+    const segment = pushSegment({ bpm: tapBpm, b0, bpb: tempo().bpb });
+    broadcast({ t: "tempo.mode", manual: true }, "stage");
+    return { taps: taps.length, tempo: segment };
   }
 
   /**
@@ -285,6 +310,7 @@ export function createRoom({
     if (!Number.isFinite(a.bpm) || !Number.isFinite(a.downbeatAt)) return;
     music.bpm = a.bpm;
     const target = Math.max(MIN_BPM, Math.min(MAX_BPM, a.bpm));
+    if (operatorTempoOverride) return;
     const earliest = now + lead;
     const seg = tempoAt(segments, earliest);
     const bar = (60_000 / target) * seg.bpb;
@@ -333,7 +359,6 @@ export function createRoom({
       device = { cid: `c_${++pixels}`, pixel: pixels, area, lastSeen: Number.NEGATIVE_INFINITY };
       devices.set(deviceId, device);
     }
-    device.calm = Boolean(msg.calm);
     const welcome = {
       t: "welcome",
       cid: device.cid,
@@ -346,6 +371,8 @@ export function createRoom({
       tempo: tempo(),
       tempos: segments.map((s) => ({ ...s })),
       cues: activeCues(device),
+      calm: Boolean(operatorCalm || sourceCalm),
+      operatorColor,
       poll: null,
       cfg: { pingMs: 20_000, maxFlashHz: MAX_FLASH_HZ, leadMs: lead, pollMs: SHOW_POLL_MS },
       seq,
@@ -384,6 +411,7 @@ export function createRoom({
       cues: activeCues(device ?? null),
       beats: upcomingBeats(now, now + SHOW_POLL_MS + lead),
       calm: Boolean(operatorCalm || sourceCalm),
+      operatorColor,
       cfg: { maxFlashHz: MAX_FLASH_HZ, leadMs: lead, pollMs: SHOW_POLL_MS },
       seq,
     };
@@ -392,6 +420,8 @@ export function createRoom({
   function handleStage(conn, msg) {
     switch (msg.t) {
       case "cue.fire": return fireCue(msg);
+      case "operator.color.reset": return resetOperatorColor();
+      case "tempo.follow": return followMusicTempo();
       case "blackout": return blackout();
       case "tempo.set": return setTempo(msg.bpm);
       case "calm.set": return setCalm(Boolean(msg.on));
@@ -410,7 +440,7 @@ export function createRoom({
       }
       case "telemetry": return undefined;
       default:
-        if (["cue.fire", "blackout", "tempo.set", "calm.set", "tap"].includes(msg.t)) throw new RoomError("Only the stage can do that.");
+        if (["cue.fire", "operator.color.reset", "blackout", "tempo.set", "tempo.follow", "calm.set", "tap"].includes(msg.t)) throw new RoomError("Only the stage can do that.");
         throw new RoomError("Unsupported message.");
     }
   }

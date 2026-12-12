@@ -4,7 +4,7 @@
  */
 
 export const MIN_BPM = 60;
-export const MAX_BPM = 200;
+export const MAX_BPM = 600;
 
 export const beatMs = ({ bpm }) => 60_000 / bpm;
 export const barMs = (tempo) => beatMs(tempo) * tempo.bpb;
