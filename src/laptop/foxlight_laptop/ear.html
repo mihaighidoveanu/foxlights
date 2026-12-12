@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>FoxLights Ear</title>
+<style>
+  :root { --bg: #17151f; --panel: #221f2d; --line: #34304a; --text: #ece9f5; --dim: #9d97b5; --accent: #f7b389; --green: #8fe3b0; --yellow: #ffd27a; --red: #ff8f9c; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { padding: 20px 22px 28px; }
+  h1 { font-size: 19px; margin: 0 0 2px; }
+  .sub { color: var(--dim); margin: 0 0 16px; font-size: 13px; }
+  .big { display: block; width: 100%; font: inherit; font-size: 22px; font-weight: 700; padding: 18px; border-radius: 18px; border: 0; cursor: pointer; background: var(--accent); color: #221f2d; }
+  .big.stop { background: #3a2730; color: #ffd0d7; border: 2px solid #7a3540; }
+  .big:disabled { opacity: .5; cursor: default; }
+  .msg { min-height: 20px; margin: 8px 2px 0; color: var(--red); font-size: 14px; }
+  .light { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; gap: 14px; align-items: center; margin-top: 10px; }
+  .light.ask { border-color: currentColor; }
+  .dot { width: 26px; height: 26px; border-radius: 50%; background: #3a3550; flex: none; }
+  .dot.green { background: var(--green); } .dot.yellow { background: var(--yellow); } .dot.red { background: var(--red); }
+  .light b { display: block; font-size: 14px; } .light span { color: var(--dim); font-size: 13px; }
+  .light.ask span { color: var(--text); }
+  .grow { flex: 1; min-width: 0; }
+  .meter { height: 8px; border-radius: 4px; background: #2e2a40; overflow: hidden; margin-top: 6px; }
+  .meter div { height: 100%; width: 0; background: linear-gradient(90deg, #8fe3b0, #ffd27a 70%, #ff8f9c); transition: width .15s; }
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-top: 14px; }
+  summary { cursor: pointer; font-weight: 600; }
+  label { display: block; color: var(--dim); font-size: 13px; margin-top: 10px; }
+  input[type=text], input[type=password], select { display: block; width: 100%; font: inherit; color: var(--text); background: #17151f; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-top: 4px; }
+  .row { display: flex; gap: 16px; margin-top: 8px; flex-wrap: wrap; }
+  .row label { display: flex; gap: 6px; align-items: center; margin: 0; color: var(--text); font-size: 14px; }
+  .hint { color: var(--dim); font-size: 12px; margin-top: 6px; }
+  .save { margin-top: 12px; font: inherit; color: var(--text); background: #2e2a40; border: 1px solid var(--line); border-radius: 10px; padding: 7px 14px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>FoxLights Ear</h1>
+  <p class="sub">Listens to the music from the sound desk and keeps the crowd's phones on the beat. Keep this window open during the show.</p>
+
+  <button class="big" id="go" disabled>Starting...</button>
+  <div class="msg" id="msg"></div>
+
+  <div class="light" id="soundL"><div class="dot" id="soundD"></div><div class="grow"><b>Sound desk</b><span id="soundT">-</span><div class="meter"><div id="meter"></div></div></div></div>
+  <div class="light" id="showL"><div class="dot" id="showD"></div><div class="grow"><b>Show connection</b><span id="showT">-</span></div></div>
+  <div class="light" id="procL"><div class="dot" id="procD"></div><div class="grow"><b>Digital processing</b><span id="procT">-</span></div></div>
+
+  <details id="setup">
+    <summary>Settings</summary>
+    <label>Show address (from the organizer)<input type="text" id="server" placeholder="https://foxlight-production.up.railway.app"></label>
+    <label>Stage key<input type="password" id="key" placeholder="paste the stage key" autocomplete="off"></label>
+    <div class="hint" id="keyHint"></div>
+    <label>Listen to</label>
+    <div class="row">
+      <label><input type="radio" name="source" value="input" checked> The sound desk</label>
+      <label><input type="radio" name="source" value="song"> A test song (demo)</label>
+    </div>
+    <div id="inputBox"><label>Sound-desk input<select id="device"></select></label>
+      <div class="hint">The sound desk's spare output goes into this laptop (an audio interface or the line-in). Watch the meter move with the music.</div></div>
+    <div id="songBox" hidden><label>Test song<select id="song"></select></label>
+      <div class="row"><label><input type="checkbox" id="playSong" checked> Play it through this laptop's speakers</label></div></div>
+    <button class="save" id="save">Save</button> <span class="hint" id="saved"></span>
+  </details>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let st = null, setup = null, busy = false, autoOpened = false;
+const source = () => document.querySelector("input[name=source]:checked").value;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+async function loadSetup() {
+  setup = await (await fetch("/api/setup")).json();
+  const s = setup.settings;
+  if (document.activeElement !== $("server")) $("server").value = s.server || "";
+  $("keyHint").textContent = s.hasKey ? "A key is saved. Leave this empty to keep it." : "";
+  const names = setup.devices.map(d => d.name);
+  const want = s.deviceName;
+  $("device").innerHTML = `<option value="">The laptop's default input</option>` + setup.devices.map(d => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join("")
+    + (want && !names.includes(want) ? `<option value="${esc(want)}">${esc(want)} (unplugged)</option>` : "");
+  $("device").value = want || "";
+  $("song").innerHTML = setup.songs.map(n => `<option>${esc(n)}</option>`).join("") || "<option value=''>no test songs found</option>";
+  if (s.song) $("song").value = s.song;
+  $("playSong").checked = s.playSong !== false;
+  document.querySelector(`input[name=source][value=${s.source === "song" ? "song" : "input"}]`).checked = true;
+  showSource();
+  if (!s.server || !s.hasKey) $("setup").open = true;
+}
+function showSource() { const song = source() === "song"; $("songBox").hidden = !song; $("inputBox").hidden = song; }
+document.querySelectorAll("input[name=source]").forEach(r => r.onchange = showSource);
+const form = () => ({ server: $("server").value.trim(), key: $("key").value.trim(), source: source(), deviceName: $("device").value || null, song: $("song").value || null, playSong: $("playSong").checked });
+
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "Something went wrong.");
+  return j;
+}
+$("go").onclick = async () => {
+  if (busy) return; busy = true; $("msg").textContent = "";
+  try {
+    if (st && st.running) await post("/api/stop");
+    else { await post("/api/start", form()); $("key").value = ""; $("setup").open = false; await loadSetup(); }
+  } catch (e) { $("msg").textContent = e.message; $("setup").open = true; }
+  busy = false; poll();
+};
+$("save").onclick = async () => {
+  try {
+    await post("/api/settings", form()); $("key").value = ""; await loadSetup();
+    $("saved").textContent = st && st.running ? "Saved. Press Stop, then Start, to use them." : "Saved.";
+  } catch (e) { $("saved").textContent = e.message; }
+};
+// refresh the input list now and then, so a newly plugged-in sound card shows up
+setInterval(() => { if (!$("setup").open || document.activeElement.tagName !== "SELECT") loadSetup().catch(() => {}); }, 10000);
+
+function light(k, h) {
+  $(k + "D").className = "dot " + (h.color === "off" ? "" : h.color);
+  $(k + "T").textContent = h.text;
+  $(k + "L").classList.toggle("ask", !!h.ask);
+  $(k + "L").style.color = h.ask ? `var(--${h.color})` : "";
+}
+async function poll() {
+  try { st = await (await fetch("/api/state")).json(); render(); }
+  catch { $("go").disabled = true; $("go").textContent = "Restarting..."; }
+}
+setInterval(poll, 300);
+function render() {
+  const go = $("go");
+  go.disabled = busy;
+  go.textContent = st.running ? "Stop" : "Start listening";
+  go.classList.toggle("stop", st.running);
+  if (!busy) $("msg").textContent = st.error ? `Stopped: ${st.error}` : st.songDone ? "The test song has ended. Press Stop, then Start, to play it again." : "";
+  light("sound", st.health.sound); light("show", st.health.show); light("proc", st.health.processing);
+  $("meter").style.width = `${st.running ? Math.min(1, Math.sqrt(st.level) * 2.2) * 100 : 0}%`;
+  // open the settings by themselves only when a person must change something there
+  const needs = (st.health.show.ask) || (st.health.sound.ask);
+  if (needs && !autoOpened) { $("setup").open = true; autoOpened = true; }
+  if (!needs) autoOpened = false;
+}
+loadSetup().then(poll);
+</script>
+</body>
+</html>

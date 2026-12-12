@@ -1,0 +1,34 @@
+{
+  "name": "foxlights-ear",
+  "productName": "FoxLights Ear",
+  "version": "0.1.0",
+  "description": "The FoxLights sound-desk app: listens to the music and keeps the crowd's phones on the beat.",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "service": "node build-service.mjs",
+    "dist": "node build-service.mjs && electron-builder",
+    "dist:app-only": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.foxlights.ear",
+    "productName": "FoxLights Ear",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "splash.html"],
+    "extraResources": [{ "from": "../laptop/dist/foxlight-ear-service", "to": "service" }],
+    "mac": {
+      "target": ["dmg"],
+      "category": "public.app-category.music",
+      "extendInfo": { "NSMicrophoneUsageDescription": "FoxLights Ear listens to the music from the sound desk to find the beat." },
+      "identity": null
+    },
+    "dmg": { "title": "FoxLights Ear" },
+    "win": { "target": ["nsis"] },
+    "nsis": { "oneClick": true, "perMachine": false, "runAfterFinish": true, "createDesktopShortcut": true, "shortcutName": "FoxLights Ear" }
+  }
+}

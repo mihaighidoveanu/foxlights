@@ -1,3 +1,5 @@
 node_modules/
 dist/
 prep/
+# PyInstaller work folder
+build/

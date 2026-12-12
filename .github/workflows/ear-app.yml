@@ -1,0 +1,73 @@
+# Builds the FoxLights Ear sound-desk app: a .dmg for Mac (Apple Silicon) and a one-click .exe for Windows.
+# Run it from the Actions tab ("Run workflow"), or push a tag like ear-v0.1.0.
+# The installers appear as downloads at the bottom of the run's page.
+name: FoxLights Ear installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["ear-v*"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: --mac
+            files: src/ear-app/dist/*.dmg
+          - os: windows-latest
+            target: --win
+            files: src/ear-app/dist/*.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install the AI
+        working-directory: src/laptop
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Pack the AI into a standalone folder
+        working-directory: src/ear-app
+        env:
+          FOXLIGHT_PYTHON: python
+        run: node build-service.mjs
+
+      - name: Check the packed AI starts
+        working-directory: src/laptop/dist/foxlight-ear-service
+        shell: bash
+        run: |
+          ./foxlight-ear-service --no-browser --port 8799 > ready.log 2>&1 &
+          for i in $(seq 90); do grep -q FOXLIGHT_EAR_READY ready.log && break; sleep 2; done
+          cat ready.log
+          grep -q FOXLIGHT_EAR_READY ready.log
+          curl -sf http://127.0.0.1:8799/api/state > /dev/null
+          kill %1 || true
+          rm ready.log
+
+      - name: Build the installer
+        working-directory: src/ear-app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm install --no-audit --no-fund
+          npx electron-builder ${{ matrix.target }} --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: foxlights-ear-${{ runner.os }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
