@@ -2,6 +2,16 @@
 
 Decisions made on 2026-12-12. Background and measurements: [site-analysis.md](site-analysis.md). Full reasoning: the "Val phone sync plan" doc.
 
+## Summary
+
+- **Join in seconds:** fans scan one QR code at the venue and their phone becomes part of the light show. There's no app and no account.
+- **Find your spot:** the phone uses its location to work out which area of the crowd the fan is in. If it can't, the fan taps their spot on a map the organizer drew, or skips and still joins in.
+- **One light, many phones:** every phone shares the same clock, so phones near each other flash together. Further back, the light follows the sound like a wave from the stage.
+- **The music runs the show:** a laptop at the sound desk listens to the band or DJ, finds the beat and recognises the build-ups and drops. The show picks its effects on its own to match.
+- **The crowd decides:** during a breakdown fans vote on what comes next, with one vote per phone. Each area glows in the colour it's choosing, and the winner floods the room.
+- **Never left in the dark:** a fan who joins late or reloads drops straight back into the effect that's running, with their area and vote remembered. If a connection drops, the phone eases into a calm glow until it's back.
+- **Safe by design:** flashing is gentle enough for photosensitive viewers, and a calm mode shows soft fades only.
+
 ## What fans experience
 
 1. A fan scans the venue's single QR code. The page opens with no app to install.
