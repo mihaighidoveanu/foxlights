@@ -574,7 +574,7 @@ export function createRoom({
     applyAnalysis,
     receiveAnalysis,
     checkSource,
-    music: () => ({ bpm: music.bpm, mood: music.mood, section: music.section, picks: music.picks, nextBreakdownAt: music.nextBreakdownAt }),
+    music: () => ({ bpm: music.bpm, mood: music.mood, section: music.section, picks: music.picks, nextBreakdownAt: music.nextBreakdownAt, feelings: music.insight?.feelings ?? null }),
     nextPhraseAtOrAfter,
     phraseMs: (at) => barMs(tempoAt(segments, at)) * PHRASE_BARS,
     playShowpiece,

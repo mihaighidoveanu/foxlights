@@ -10,6 +10,7 @@ import { createRoomClock } from "./src/clock.mjs";
 import { createRoom, RoomError } from "./src/room.mjs";
 import { createVotes } from "./src/votes.mjs";
 import { VenueError } from "./src/venue.mjs";
+import { createShowpieces, ShowpieceError } from "./src/showpieces.mjs";
 
 /**
  * Foxlight backend: one process, one room, state in memory.
@@ -33,7 +34,9 @@ export async function startServer({
   const STATIC_DIR = staticDir ? normalize(staticDir) : null;
   const roomNow = createRoomClock();
   const room = createRoom({ roomNow, bpm, lead });
+  const showpieces = createShowpieces();
   const votes = createVotes({
+    showpieces,
     now: roomNow,
     settings: () => room.venue.settings(),
     music: () => room.music(),
@@ -122,6 +125,15 @@ export async function startServer({
       if (method === "PUT" && pathname === "/api/organizer/venue") return [200, { areas: room.setAreas((await readBody(req)).areas) }];
       if (method === "GET" && pathname === "/api/organizer/settings") return [200, room.venue.settings()];
       if (method === "PUT" && pathname === "/api/organizer/settings") return [200, room.venue.setSettings(await readBody(req))];
+      // the showpieces the crowd can vote for (the pattern designer), and the two the next vote would offer
+      if (method === "GET" && pathname === "/api/organizer/showpieces") {
+        const { pair, fromAi, heard } = votes.preview();
+        return [200, { showpieces: showpieces.list(), next: { ids: pair.map((x) => x.id), fromAi, heard } }];
+      }
+      if (method === "POST" && pathname === "/api/organizer/showpieces") return [201, showpieces.save(await readBody(req))];
+      const piece = pathname.match(/^\/api\/organizer\/showpieces\/([^/]+)$/);
+      if (piece && method === "PUT") return [200, showpieces.save(await readBody(req), decodeURIComponent(piece[1]))];
+      if (piece && method === "DELETE") { showpieces.remove(decodeURIComponent(piece[1])); return [200, { ok: true }]; }
       if (method === "POST" && pathname === "/api/organizer/votes") {
         votes.startNow();
         return [202, { phase: votes.phase() }];
@@ -160,7 +172,7 @@ export async function startServer({
     }
     route(req, url, receivedAt).then(([status, body]) => sendJson(res, status, body), (error) => {
       if (Number.isInteger(error?.status)) sendJson(res, error.status, { error: error.message });
-      else if (error instanceof RoomError || error instanceof VenueError) sendJson(res, 400, { error: error.message });
+      else if (error instanceof RoomError || error instanceof VenueError || error instanceof ShowpieceError) sendJson(res, 400, { error: error.message });
       else { console.error(error); sendJson(res, 500, { error: "Internal error." }); }
     });
   });

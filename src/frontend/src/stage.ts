@@ -15,7 +15,7 @@ interface StageCue {
   dur: number;
   fx: string;
   areas?: string[];
-  p: { color?: string; colors?: string[]; hz?: number; speed?: number };
+  p: { color?: string; colors?: string[]; hz?: number; speed?: number; showpiece?: boolean };
 }
 
 interface StageTempo {
@@ -513,7 +513,7 @@ function renderStage() {
           const intensity = peak * (0.5 - 0.5 * Math.cos(Math.max(0, now - selected.at) / Math.max(1, selected.dur) * Math.PI * 2));
           return { color: scaleFromBlack(color, intensity), shadow: color, intensity };
         }
-        if (["fireworks", "ocean", "lighters"].includes(selected.fx)) {
+        if (selected.p.showpiece === true || ["fireworks", "ocean", "lighters"].includes(selected.fx)) {
           const color = operatorColor ?? selected.p.color ?? "#FFFFFF";
           const beats = selected.p.speed === undefined ? 1 : selected.p.speed >= 0.6 ? 1 : selected.p.speed >= 0.3 ? 2 : 4;
           const intensity = pulse(beats, calmActive ? 1 : 2, calmActive ? 0.4 : 1);

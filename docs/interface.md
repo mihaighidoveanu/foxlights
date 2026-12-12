@@ -13,7 +13,7 @@ This is the contract between the fan and operator pages (frontend) and the serve
 | What to show next | `GET /api/show` every second: beat grid, cues, and smooth beat fades for the next 2.5 s |
 | Vote | `POST /api/poll/reinitialize`, `/status`, `/vote` |
 | Operator | `GET /api/stage/state`, `POST /api/stage/cues` (whole crowd or chosen areas), `/tempo`, `/tap`, `/calm`, `/blackout`, `/analysis` (the beat laptop), with an `X-Stage-Key` header |
-| Organizer | `PUT /api/organizer/venue` (area editor), `GET`/`PUT /api/organizer/settings` (vote timer), `POST /api/organizer/votes` (start a vote now), with an `X-Organizer-Key` header |
+| Organizer | `PUT /api/organizer/venue` (area editor), `GET`/`PUT /api/organizer/settings` (vote timer), `POST /api/organizer/votes` (start a vote now), `GET`/`POST /api/organizer/showpieces` and `PUT`/`DELETE /api/organizer/showpieces/{id}` (the pattern designer: the showpieces the AI picks two from for each vote), with an `X-Organizer-Key` header |
 
 **The beat laptop is not part of this API.** The organizer screen (`/organizer`) joins the stage socket as `/ws?role=organizer&key=ORGANIZER_KEY` and then sees and steers the room as the stage does. It hears the song through a cable from the mixer, and its analysis feeds the show inside the backend: tempo, mood, song sections, the AI's two showpiece picks, and the predicted breakdown. Phones only ever see the results, as tempo, cues and vote options. So the AI model can be chosen and swapped without touching the frontend. See [backend-plan.md](backend-plan.md).
 

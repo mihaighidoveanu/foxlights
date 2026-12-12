@@ -44,7 +44,7 @@ interface RoomCue {
   at: number;
   dur: number;
   fx: string;
-  p: { color?: string; colors?: string[]; hz?: number; speed?: number; intensity?: number };
+  p: { color?: string; colors?: string[]; hz?: number; speed?: number; intensity?: number; showpiece?: boolean };
 }
 
 interface VenueArea {
@@ -1083,6 +1083,14 @@ function pulseIntensity(
   return peak * (0.5 - 0.5 * Math.cos(phase * Math.PI * 2));
 }
 
+/** Which pulse this is (0, 1, 2, ...), on the same grid as pulseIntensity. */
+function pulseNumber(roomNow: number, requestedBeats: number, maxHz: number) {
+  const tempo = state.tempos.filter((segment) => segment.b0 <= roomNow).at(-1) ?? state.tempos[0];
+  const bpm = tempo?.bpm ?? state.bpm;
+  const periodMs = (60_000 / bpm) * Math.max(requestedBeats, Math.ceil(bpm / (60 * maxHz)));
+  return Math.max(0, Math.floor((roomNow - (tempo?.b0 ?? 0)) / periodMs));
+}
+
 function startLightCanvas() {
   const canvas = document.querySelector<HTMLCanvasElement>("#light-canvas");
   if (!canvas) return;
@@ -1144,10 +1152,12 @@ function startLightCanvas() {
         const calmColor = state.operatorColor ?? cue.p.color ?? "#6E5BA8";
         color = scaleFromBlack(calmColor, pulseIntensity(roomNow, 4, 0.5, 0.3));
         background = typeof color === "string" ? color : "#000000";
-      } else if (cue.fx === "fireworks" || cue.fx === "ocean" || cue.fx === "lighters") {
-        const pulseColor = state.operatorColor ?? cue.p.color ?? "#FFFFFF";
+      } else if (cue.p.showpiece === true || cue.fx === "fireworks" || cue.fx === "ocean" || cue.fx === "lighters") {
+        // a showpiece from the organizer's pattern designer: its colours take turns, one per pulse, at its brightness
         const beats = cue.p.speed === undefined ? state.pulseBeats : pulseBeatCount(cue.p.speed);
-        color = scaleFromBlack(pulseColor, pulseIntensity(roomNow, beats, pulseMaxHz, pulsePeak));
+        const turns = cue.p.colors ?? [cue.p.color ?? "#FFFFFF"];
+        const pulseColor = state.operatorColor ?? turns[pulseNumber(roomNow, beats, pulseMaxHz) % turns.length];
+        color = scaleFromBlack(pulseColor, pulseIntensity(roomNow, beats, pulseMaxHz, pulsePeak * (cue.p.intensity ?? 1)));
         background = typeof color === "string" ? color : "#000000";
       } else if ((cue.fx === "pulse" || cue.fx === "strobe") && cue.p.color) {
         const maxHz = cue.fx === "strobe" ? Math.min(cue.p.hz ?? pulseMaxHz, pulseMaxHz) : pulseMaxHz;
