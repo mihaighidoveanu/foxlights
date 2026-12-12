@@ -7,6 +7,13 @@ export const OPEN_ENDED_MS = 24 * 60 * 60 * 1_000;
 export const MAX_FLASH_HZ = 2;
 
 const COLOR = /^#[\da-f]{6}$/i;
+/** How long a phone that polls over REST counts as present after its last request. */
+const REST_SEEN_MS = 30_000;
+/** How often a polling phone should call GET /api/show. */
+export const SHOW_POLL_MS = 1_000;
+
+/** A request the room refuses (bad input): maps to HTTP 400 or a socket error. */
+export class RoomError extends Error {}
 const EFFECTS = new Set(["solid", "pulse", "strobe", "heartbeat"]);
 const COLUMNS = { L: 0.18, C: 0.5, R: 0.82 };
 const ROWS = { F: 0.15, M: 0.5, B: 0.85 };
@@ -47,6 +54,7 @@ export function createRoom({
   beatColor = "#7CF5C4",
   offBeatColor = "#2E8F6E",
   flashMs = 150,
+  restSeenMs = REST_SEEN_MS,
   newId = randomUUID,
 } = {}) {
   if (typeof roomNow !== "function") throw new TypeError("roomNow is required");
@@ -96,14 +104,30 @@ export function createRoom({
     for (let at = nextBeatAfter(lastFlashAt); at < horizon; at = nextBeatAfter(at)) {
       lastFlashAt = at;
       if (at < now) continue;
-      const seg = tempoAt(segments, at);
-      const n = Math.round((at - seg.b0) / beatMs(seg));
-      const everyOther = beatMs(seg) < 1_000 / MAX_FLASH_HZ - 1e-6;
-      if (everyOther && n % 2 !== 0) continue;
-      if (cues.some((c) => c.at <= at && at < c.at + c.dur)) continue;
-      const color = n % seg.bpb === 0 ? beatColor : offBeatColor;
-      broadcast({ t: "cue", id: `beat-${Math.round(at)}`, at, fx: "beat", dur: flashMs, p: { color } });
+      const flash = beatFlash(at);
+      if (flash) broadcast({ t: "cue", ...flash });
     }
+  }
+
+  /** The flash cue for a beat at room time `at`, or null if it should not flash. */
+  function beatFlash(at) {
+    const seg = tempoAt(segments, at);
+    const n = Math.round((at - seg.b0) / beatMs(seg));
+    const everyOther = beatMs(seg) < 1_000 / MAX_FLASH_HZ - 1e-6;
+    if (everyOther && n % 2 !== 0) return null;
+    if (cues.some((c) => c.at <= at && at < c.at + c.dur)) return null;
+    const color = n % seg.bpb === 0 ? beatColor : offBeatColor;
+    return { id: `beat-${Math.round(at)}`, at, fx: "beat", dur: flashMs, p: { color } };
+  }
+
+  /** Beat flashes from `from` up to `to`, for clients that poll instead of listening. */
+  function upcomingBeats(from, to) {
+    const out = [];
+    for (let at = nextBeatAfter(from - 1e-6); at < to; at = nextBeatAfter(at)) {
+      const flash = beatFlash(at);
+      if (flash) out.push(flash);
+    }
+    return out;
   }
 
   function tempo() {
@@ -113,12 +137,11 @@ export function createRoom({
   }
 
   function clientList() {
-    const list = [];
-    for (const conn of connections) {
-      const d = conn.device;
-      if (conn.role === "fan" && d) list.push({ cid: d.cid, pixel: d.pixel, area: d.area, ...coordinates(d.cid, d.area) });
-    }
-    return list;
+    const now = roomNow();
+    const live = new Set();
+    for (const conn of connections) if (conn.role === "fan" && conn.device) live.add(conn.device);
+    for (const d of devices.values()) if (now - d.lastSeen < restSeenMs) live.add(d);
+    return [...live].map((d) => ({ cid: d.cid, pixel: d.pixel, area: d.area, ...coordinates(d.cid, d.area) }));
   }
 
   function roomState() {
@@ -128,7 +151,7 @@ export function createRoom({
   function fireCue(msg) {
     const fx = EFFECTS.has(msg.fx) ? msg.fx : "solid";
     const color = msg.p?.color;
-    if (typeof color !== "string" || !COLOR.test(color)) throw new Error("Cue color must be a six-digit hex value.");
+    if (typeof color !== "string" || !COLOR.test(color)) throw new RoomError("Cue color must be a six-digit hex value.");
     const dur = Number.isInteger(msg.dur) ? Math.max(500, Math.min(msg.dur, 60_000)) : 6_000;
     const p = { color };
     if (fx === "strobe") p.hz = Math.min(MAX_FLASH_HZ, Number(msg.p?.hz) > 0 ? Number(msg.p.hz) : MAX_FLASH_HZ);
@@ -136,6 +159,7 @@ export function createRoom({
     activeCues();
     cues.push(cue);
     broadcast({ t: "cue", ...cue });
+    return cue;
   }
 
   function blackout() {
@@ -143,30 +167,31 @@ export function createRoom({
     activeCues();
     cues.push(cue);
     broadcast({ t: "cue", ...cue });
+    return cue;
   }
 
   function setTempo(newBpm) {
     const now = roomNow();
+    if (!Number.isFinite(Number(newBpm)) || newBpm === null || newBpm === "") throw new RoomError("bpm must be a number.");
     const next = changeTempo(segments, Number(newBpm), now, lead);
     // a later change replaces any change still waiting to start
     while (segments.length > 1 && segments.at(-1).b0 > now) segments.pop();
     segments.push(next);
     broadcast({ t: "tempo", ...next });
+    return { ...next };
   }
 
-  function hello(conn, msg) {
-    if (conn.device) return;
+  /** Join or rejoin a phone; returns its device and the welcome payload. */
+  function join(msg) {
     let device = typeof msg.deviceId === "string" ? devices.get(msg.deviceId) : undefined;
     let deviceId = msg.deviceId;
     if (!device) {
       deviceId = newId();
-      device = { cid: `c_${++pixels}`, pixel: pixels, area: zoneToArea(msg.zone) };
+      device = { cid: `c_${++pixels}`, pixel: pixels, area: zoneToArea(msg.zone), lastSeen: Number.NEGATIVE_INFINITY };
       devices.set(deviceId, device);
     }
-    conn.device = device;
-    conn.deviceId = deviceId;
-    conn.calm = Boolean(msg.calm);
-    send(conn, {
+    device.calm = Boolean(msg.calm);
+    const welcome = {
       t: "welcome",
       cid: device.cid,
       deviceId,
@@ -178,10 +203,39 @@ export function createRoom({
       tempos: segments.map((s) => ({ ...s })),
       cues: activeCues(),
       poll: null,
-      cfg: { pingMs: 20_000, maxFlashHz: MAX_FLASH_HZ, leadMs: lead },
+      cfg: { pingMs: 20_000, maxFlashHz: MAX_FLASH_HZ, leadMs: lead, pollMs: SHOW_POLL_MS },
       seq,
-    });
+    };
+    return { device, deviceId, welcome };
+  }
+
+  function hello(conn, msg) {
+    if (conn.device) return;
+    const { device, deviceId, welcome } = join(msg);
+    conn.device = device;
+    conn.deviceId = deviceId;
+    send(conn, welcome);
     broadcast({ t: "clients", clients: clientList() }, "stage");
+  }
+
+  function touch(deviceId) {
+    const d = typeof deviceId === "string" ? devices.get(deviceId) : undefined;
+    if (d) d.lastSeen = roomNow();
+    return d;
+  }
+
+  /** Everything a polling phone needs: beat grid, running cues, beat flashes ahead. */
+  function showState() {
+    const now = roomNow();
+    return {
+      roomTime: now,
+      tempo: tempo(),
+      tempos: segments.map((s) => ({ ...s })),
+      cues: activeCues(),
+      beats: upcomingBeats(now, now + SHOW_POLL_MS + lead),
+      cfg: { maxFlashHz: MAX_FLASH_HZ, leadMs: lead, pollMs: SHOW_POLL_MS },
+      seq,
+    };
   }
 
   function handleStage(conn, msg) {
@@ -190,7 +244,7 @@ export function createRoom({
       case "blackout": return blackout();
       case "tempo.set": return setTempo(msg.bpm);
       case "room.state": return send(conn, roomState());
-      default: throw new Error("Unsupported stage command.");
+      default: throw new RoomError("Unsupported stage command.");
     }
   }
 
@@ -198,14 +252,14 @@ export function createRoom({
     switch (msg.t) {
       case "hello": return hello(conn, msg);
       case "area.set": {
-        if (!conn.device) throw new Error("Send hello before other fan messages.");
+        if (!conn.device) throw new RoomError("Send hello before other fan messages.");
         conn.device.area = zoneToArea(msg.zone);
         return broadcast({ t: "clients", clients: clientList() }, "stage");
       }
       case "telemetry": return undefined;
       default:
-        if (["cue.fire", "blackout", "tempo.set"].includes(msg.t)) throw new Error("Only the stage can do that.");
-        throw new Error("Unsupported message.");
+        if (["cue.fire", "blackout", "tempo.set"].includes(msg.t)) throw new RoomError("Only the stage can do that.");
+        throw new RoomError("Unsupported message.");
     }
   }
 
@@ -233,6 +287,27 @@ export function createRoom({
       }
     },
     scheduleBeats,
+    join(msg) {
+      const { device, welcome } = join(msg ?? {});
+      device.lastSeen = roomNow();
+      broadcast({ t: "clients", clients: clientList() }, "stage");
+      const { t, ...body } = welcome;
+      return body;
+    },
+    setArea(deviceId, zone) {
+      const d = touch(deviceId);
+      if (!d) return null;
+      d.area = zoneToArea(zone);
+      broadcast({ t: "clients", clients: clientList() }, "stage");
+      return d.area;
+    },
+    showState(deviceId) {
+      touch(deviceId);
+      return showState();
+    },
+    fireCue,
+    blackout,
+    setTempo,
     heartbeat() {
       broadcast({ t: "heartbeat", roomTime: roomNow() });
     },

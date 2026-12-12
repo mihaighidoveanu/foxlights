@@ -1,0 +1,358 @@
+openapi: 3.1.0
+info:
+  title: Foxlight API
+  version: 0.2.0
+  description: |
+    REST interface between the Foxlight frontend (fan and operator pages) and the backend.
+    All times are milliseconds on the server's room clock (0 when the server starts).
+    Phones convert with roomNow = performance.now() + offset, where offset comes from /api/time.
+    The backend only adds fields and endpoints; it never removes or retypes what is listed here.
+    The same JSON shapes are also pushed over the optional WebSocket at /ws (see docs/interface.md).
+servers:
+  - url: http://localhost:3000
+    description: Local backend (npm run backend)
+
+tags:
+  - name: Clock
+  - name: Fans
+  - name: Show
+  - name: Votes
+  - name: Operator
+
+paths:
+  /api/health:
+    get:
+      summary: Health check
+      responses:
+        "200":
+          description: Up
+          content: { application/json: { schema: { type: object, properties: { ok: { const: true } } } } }
+
+  /api/time:
+    get:
+      tags: [Clock]
+      summary: Clock sync sample
+      description: |
+        Send performance.now() as t0. On the reply, take t3 = performance.now() and compute
+        rtt = (t3 - t0) - (t2 - t1) and offset = ((t1 - t0) + (t2 - t3)) / 2.
+        Take 8 samples 100 ms apart on join and keep the median offset of the 3 lowest-rtt samples.
+        Resample every 20 s: accept only if rtt <= 1.5 x best, move at most 5 ms per sample unless off by 50 ms or more.
+      parameters:
+        - { name: t0, in: query, required: true, schema: { type: number } }
+      responses:
+        "200":
+          description: Timestamps
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [t0, t1, t2]
+                properties:
+                  t0: { type: number, description: Echo of the query value }
+                  t1: { type: number, description: Room time the request arrived }
+                  t2: { type: number, description: Room time the reply was sent }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /api/fans:
+    post:
+      tags: [Fans]
+      summary: Join the show (or rejoin after a reload)
+      description: Send back the deviceId from an earlier join to keep the same identity, area and vote. Store it in localStorage.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                zone: { $ref: "#/components/schemas/Zone" }
+                calm: { type: boolean }
+                deviceId: { type: string }
+      responses:
+        "201":
+          description: Welcome
+          content: { application/json: { schema: { $ref: "#/components/schemas/Welcome" } } }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /api/fans/{deviceId}/area:
+    put:
+      tags: [Fans]
+      summary: Change the phone's area (the Change button)
+      parameters:
+        - { name: deviceId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [zone], properties: { zone: { $ref: "#/components/schemas/Zone" } } }
+      responses:
+        "200":
+          description: New area
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deviceId: { type: string }
+                  area: { $ref: "#/components/schemas/Area" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/show:
+    get:
+      tags: [Show]
+      summary: What to show next
+      description: |
+        Poll every cfg.pollMs (1 s). Returns the beat grid, running and scheduled cues, and the beat flashes
+        for the next pollMs + leadMs, so a phone that polls on time never misses a beat.
+        Paint the latest cue whose at <= roomNow < at + dur; a blackout cue wins over all others.
+        Passing deviceId keeps the phone listed on the operator screen.
+      parameters:
+        - { name: deviceId, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: Show state
+          content: { application/json: { schema: { $ref: "#/components/schemas/ShowState" } } }
+
+  /api/poll/reinitialize:
+    post:
+      tags: [Votes]
+      summary: Get the open vote, or start one if the last one has closed
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { voterId: { $ref: "#/components/schemas/VoterId" } } } } }
+      responses:
+        "200": { description: Poll, content: { application/json: { schema: { $ref: "#/components/schemas/Poll" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /api/poll/status:
+    post:
+      tags: [Votes]
+      summary: Current state of a vote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pollId, voterId]
+              properties: { pollId: { type: string }, voterId: { $ref: "#/components/schemas/VoterId" } }
+      responses:
+        "200": { description: Poll, content: { application/json: { schema: { $ref: "#/components/schemas/Poll" } } } }
+        "404": { description: Not the current poll; call reinitialize, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /api/poll/vote:
+    post:
+      tags: [Votes]
+      summary: Vote, or change the vote until it locks
+      description: Voting again replaces the earlier vote until locksAt (10 s before the showpiece plays). After that, votes are final.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pollId, voterId, optionIndex]
+              properties:
+                pollId: { type: string }
+                voterId: { $ref: "#/components/schemas/VoterId" }
+                optionIndex: { type: integer, minimum: 0 }
+      responses:
+        "200": { description: Poll with the vote counted, content: { application/json: { schema: { $ref: "#/components/schemas/Poll" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: The vote has locked, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /api/stage/state:
+    get:
+      tags: [Operator]
+      summary: Room state for the operator screen
+      security: [{ stageKey: [] }]
+      responses:
+        "200":
+          description: State
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  roomTime: { type: number }
+                  tempo: { $ref: "#/components/schemas/Tempo" }
+                  tempos: { type: array, items: { $ref: "#/components/schemas/Tempo" } }
+                  cues: { type: array, items: { $ref: "#/components/schemas/Cue" } }
+                  clients: { type: array, items: { $ref: "#/components/schemas/Client" } }
+                  seq: { type: integer }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/stage/cues:
+    post:
+      tags: [Operator]
+      summary: Fire a colour on every phone, on the next bar at least 1.5 s ahead
+      security: [{ stageKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [p]
+              properties:
+                fx: { enum: [solid, strobe], default: solid }
+                dur: { type: integer, minimum: 500, maximum: 60000, default: 6000 }
+                p:
+                  type: object
+                  required: [color]
+                  properties:
+                    color: { $ref: "#/components/schemas/Color" }
+                    hz: { type: number, maximum: 2, description: Strobe rate, clamped to 2 }
+      responses:
+        "201": { description: The scheduled cue, content: { application/json: { schema: { $ref: "#/components/schemas/Cue" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/stage/tempo:
+    post:
+      tags: [Operator]
+      summary: Change the tempo from the next bar at least 1.5 s ahead
+      security: [{ stageKey: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [bpm], properties: { bpm: { type: number, minimum: 60, maximum: 200 } } } } }
+      responses:
+        "200": { description: The new tempo segment, content: { application/json: { schema: { $ref: "#/components/schemas/Tempo" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/stage/blackout:
+    post:
+      tags: [Operator]
+      summary: Black out every phone at once (for 30 s)
+      security: [{ stageKey: [] }]
+      responses:
+        "201": { description: The blackout cue, content: { application/json: { schema: { $ref: "#/components/schemas/Cue" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    stageKey: { type: apiKey, in: header, name: X-Stage-Key }
+
+  responses:
+    Error:
+      description: Error
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties: { error: { type: string } }
+
+    Color: { type: string, pattern: "^#[0-9A-Fa-f]{6}$" }
+    VoterId: { type: string, minLength: 8, maxLength: 128 }
+
+    Zone:
+      type: object
+      description: Rough position picked on the 3 x 3 grid
+      properties:
+        c: { enum: [L, C, R] }
+        r: { enum: [F, M, B] }
+
+    Area:
+      type: [string, "null"]
+      description: Row then column, e.g. "FL" (front left) or "MC". null if the fan skipped.
+
+    Tempo:
+      type: object
+      required: [bpm, b0, bpb]
+      description: Beat n of this segment lands at b0 + n * 60000 / bpm. Valid from b0 until the next segment's b0.
+      properties:
+        bpm: { type: number }
+        b0: { type: number }
+        bpb: { type: integer, description: Beats per bar }
+
+    Cue:
+      type: object
+      required: [id, at, fx, dur, p]
+      properties:
+        id: { type: string }
+        at: { type: number, description: Room time it starts }
+        dur: { type: number }
+        fx:
+          type: string
+          description: |
+            beat = one 150 ms beat flash; solid = operator colour; strobe = colour flashing at p.hz;
+            blackout = black, wins over everything. Later: fireworks, ocean, lighters (showpieces), with p.color as a fallback.
+            Unknown fx: paint p.color.
+        p:
+          type: object
+          properties:
+            color: { $ref: "#/components/schemas/Color" }
+            hz: { type: number }
+
+    Cfg:
+      type: object
+      properties:
+        pingMs: { type: number }
+        maxFlashHz: { type: number }
+        leadMs: { type: number }
+        pollMs: { type: number }
+
+    Welcome:
+      type: object
+      properties:
+        cid: { type: string }
+        deviceId: { type: string }
+        pixel: { type: integer }
+        area: { $ref: "#/components/schemas/Area" }
+        x: { type: number, minimum: 0, maximum: 1 }
+        y: { type: number, minimum: 0, maximum: 1 }
+        roomTime: { type: number }
+        tempo: { $ref: "#/components/schemas/Tempo" }
+        tempos: { type: array, items: { $ref: "#/components/schemas/Tempo" } }
+        cues: { type: array, items: { $ref: "#/components/schemas/Cue" } }
+        poll: { type: "null" }
+        cfg: { $ref: "#/components/schemas/Cfg" }
+        seq: { type: integer }
+
+    ShowState:
+      type: object
+      properties:
+        roomTime: { type: number }
+        tempo: { $ref: "#/components/schemas/Tempo" }
+        tempos: { type: array, items: { $ref: "#/components/schemas/Tempo" } }
+        cues: { type: array, items: { $ref: "#/components/schemas/Cue" } }
+        beats: { type: array, items: { $ref: "#/components/schemas/Cue" } }
+        cfg: { $ref: "#/components/schemas/Cfg" }
+        seq: { type: integer }
+
+    Client:
+      type: object
+      properties:
+        cid: { type: string }
+        pixel: { type: integer }
+        area: { $ref: "#/components/schemas/Area" }
+        x: { type: number }
+        y: { type: number }
+
+    Poll:
+      type: object
+      required: [pollId, question, options, counts, closesAt, serverNow, remainingMs, status, winnerIndex, myVoteIndex]
+      properties:
+        pollId: { type: string }
+        question: { type: string }
+        options:
+          type: array
+          items:
+            type: object
+            properties:
+              label: { type: string }
+              color: { $ref: "#/components/schemas/Color" }
+              strobeOrder: { type: array, items: { type: integer } }
+              id: { enum: [fireworks, ocean, lighters], description: Planned for showpiece votes }
+        counts: { type: array, items: { type: integer } }
+        closesAt: { type: number, description: Same as locksAt }
+        locksAt: { type: number, description: After this, votes are final }
+        playsAt: { type: number, description: When the winner plays, 10 s after locksAt }
+        serverNow: { type: number }
+        remainingMs: { type: number, description: Until the vote locks }
+        status: { enum: [open, closing, closed] }
+        winnerIndex: { type: [integer, "null"] }
+        myVoteIndex: { type: [integer, "null"] }

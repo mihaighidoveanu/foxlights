@@ -2,6 +2,25 @@
 
 This is the contract between the fan and operator pages (frontend) and the server (backend). The backend and frontend can be built in parallel against it.
 
+**The interface is REST.** The full machine-readable contract is [openapi.yaml](openapi.yaml): open it in any OpenAPI viewer, or generate a client from it. Every endpoint is implemented and tested in `src/backend/test/rest.test.mjs`.
+
+| Need | REST call |
+|---|---|
+| Sync the clock | `GET /api/time?t0=…` |
+| Join or rejoin | `POST /api/fans` |
+| Change area | `PUT /api/fans/{deviceId}/area` |
+| What to show next | `GET /api/show` every second: beat grid, cues, and the beat flashes for the next 2.5 s |
+| Vote | `POST /api/poll/reinitialize`, `/status`, `/vote` |
+| Operator | `GET /api/stage/state`, `POST /api/stage/cues`, `/tempo`, `/blackout`, with an `X-Stage-Key` header |
+
+**REST and timing.** Phones flash on time even with REST, because everything is sent ahead: the beat grid and beat flashes cover the next 2.5 s, and operator cues start at least 1.5 s ahead. Polling has two costs:
+- A blackout reaches a phone up to one poll later, about 1 s, instead of at once.
+- The server handles one request per phone per second. That is about 300 a second at Hackstage, which is easy; a festival would need several server copies.
+
+**The WebSocket below stays as an optional push channel.** It carries the same JSON shapes. It is what the current frontend already uses, and it is the only way to get an instant blackout. The frontend can move to REST at its own pace.
+
+The rest of this file describes the WebSocket messages and rules shared by both.
+
 It was derived from the `frontend` branch as it is (commit 1d5c618) and changes none of its code: everything that branch sends and reads works today. Sections marked **planned** describe what later backend deliverables will add. The frontend can build against them now.
 
 ## Rules both sides follow
@@ -88,7 +107,7 @@ All three endpoints return a **poll view**:
   "question": "Which color sequence should lead the strobe?",
   "options": [{ "label": "Coral → Mint → Lemon", "color": "#FF806E", "strobeOrder": [0, 1, 2] }],
   "counts": [0, 1, 0],
-  "closesAt": 52000, "serverNow": 40000, "remainingMs": 12000,
+  "closesAt": 52000, "locksAt": 52000, "playsAt": 62000, "serverNow": 40000, "remainingMs": 12000,
   "status": "open | closing | closed",
   "winnerIndex": null,
   "myVoteIndex": 1
@@ -99,11 +118,11 @@ All three endpoints return a **poll view**:
 |---|---|---|
 | `POST /api/poll/reinitialize` | `{ voterId? }` | The open poll, or a new 15 s poll if the last one has closed |
 | `POST /api/poll/status` | `{ pollId, voterId }` | The poll view. 404 if `pollId` is no longer the current poll |
-| `POST /api/poll/vote` | `{ pollId, voterId, optionIndex }` | The poll view with the vote counted. **409 if this voter already voted** (votes are final, per the spec), or if voting has closed |
+| `POST /api/poll/vote` | `{ pollId, voterId, optionIndex }` | The poll view with the vote counted. Voting again replaces the earlier vote. **409 once the vote has locked** |
 
 `voterId` is 8–128 characters; the frontend stores it in localStorage. Errors are `{ "error": "…" }` with status 400, 404, 409 or 413.
 
-**One difference with the current frontend:** after a vote it shows "Vote again" and "You can change it before the poll closes". The spec says votes are final, so a second vote gets a 409 and the frontend shows the error text. This needs only a wording change on the frontend side. The backend can allow changes instead if the spec changes.
+**Changing a vote:** fans can change their vote until `locksAt`, 10 s before the winning showpiece plays at `playsAt`. After that, votes are final. `closesAt` equals `locksAt`, so the current frontend's "Vote again" works as it is.
 
 ## Planned: showpiece votes (deliverable 4)
 

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
 import { createRoomClock } from "./src/clock.mjs";
-import { createRoom } from "./src/room.mjs";
+import { createRoom, RoomError } from "./src/room.mjs";
 import { createPolls, PollError } from "./src/poll.mjs";
 
 /**
@@ -47,22 +47,47 @@ export async function startServer({
   }
 
   const pollRoutes = { "/api/poll/reinitialize": "reinitialize", "/api/poll/status": "status", "/api/poll/vote": "vote" };
+  const fail = (status, message) => { throw new PollError(status, message); };
+  const requireStage = (req) => {
+    if (req.headers["x-stage-key"] !== stageKey) fail(401, "A valid X-Stage-Key header is required.");
+  };
+
+  /** REST routes. Each returns [status, body]; see docs/openapi.yaml. */
+  async function route(req, url, receivedAt) {
+    const { pathname } = url;
+    const method = req.method;
+    if (method === "GET" && pathname === "/api/health") return [200, { ok: true }];
+    if (method === "GET" && pathname === "/api/time") {
+      const t0 = Number(url.searchParams.get("t0"));
+      if (!url.searchParams.has("t0") || !Number.isFinite(t0)) fail(400, "t0 must be a number.");
+      return [200, { t0, t1: receivedAt, t2: roomNow() }];
+    }
+    if (method === "POST" && pollRoutes[pathname]) return [200, polls[pollRoutes[pathname]](await readBody(req))];
+    if (method === "POST" && pathname === "/api/fans") return [201, room.join(await readBody(req))];
+    const area = pathname.match(/^\/api\/fans\/([^/]+)\/area$/);
+    if (method === "PUT" && area) {
+      const body = await readBody(req);
+      const value = room.setArea(decodeURIComponent(area[1]), body.zone);
+      if (value === null) fail(404, "Unknown device id.");
+      return [200, { deviceId: decodeURIComponent(area[1]), area: value }];
+    }
+    if (method === "GET" && pathname === "/api/show") return [200, room.showState(url.searchParams.get("deviceId"))];
+    if (pathname.startsWith("/api/stage/")) {
+      requireStage(req);
+      if (method === "GET" && pathname === "/api/stage/state") {
+        const { t, ...state } = room.roomState();
+        return [200, state];
+      }
+      if (method === "POST" && pathname === "/api/stage/cues") return [201, room.fireCue(await readBody(req))];
+      if (method === "POST" && pathname === "/api/stage/tempo") return [200, room.setTempo((await readBody(req)).bpm)];
+      if (method === "POST" && pathname === "/api/stage/blackout") return [201, room.blackout()];
+    }
+    return [404, { error: "Not found." }];
+  }
 
   const http = createServer((req, res) => {
+    const receivedAt = roomNow();
     const url = new URL(req.url ?? "/", "http://localhost");
-    const pollAction = req.method === "POST" ? pollRoutes[url.pathname] : undefined;
-    if (pollAction) {
-      readBody(req).then((body) => sendJson(res, 200, polls[pollAction](body))).catch((error) => {
-        if (error instanceof PollError) sendJson(res, error.status, { error: error.message });
-        else sendJson(res, 500, { error: "The poll service encountered an internal error." });
-      });
-      return;
-    }
-    if (req.method === "GET" && url.pathname === "/api/health") {
-      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-      res.end(JSON.stringify({ ok: true }));
-      return;
-    }
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/demo")) {
       // test page for deliverable 1; the real fan app lives on the frontend branch
       readFile(fileURLToPath(new URL("./public/demo.html", import.meta.url))).then((html) => {
@@ -71,8 +96,11 @@ export async function startServer({
       }, () => { res.writeHead(500); res.end(); });
       return;
     }
-    res.writeHead(404, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ error: "Not found." }));
+    route(req, url, receivedAt).then(([status, body]) => sendJson(res, status, body), (error) => {
+      if (error instanceof PollError) sendJson(res, error.status, { error: error.message });
+      else if (error instanceof RoomError) sendJson(res, 400, { error: error.message });
+      else { console.error(error); sendJson(res, 500, { error: "Internal error." }); }
+    });
   });
 
   http.on("upgrade", (req, socket, head) => {
