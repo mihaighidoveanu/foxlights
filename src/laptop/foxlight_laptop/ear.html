@@ -72,16 +72,19 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 
 // Fills the settings form from what is saved. Only at start and after Save/Start: the regular refresh
 // below touches nothing but the input list, so what someone is typing or picking is never reset.
+// A field someone has already changed is never overwritten (the first load can take a few seconds).
+const touched = new Set();
 async function loadSetup() {
   setup = await (await fetch("/api/setup")).json();
   const s = setup.settings;
-  $("server").value = s.server || "";
+  if (!touched.has("server")) $("server").value = s.server || "";
   $("keyHint").textContent = s.hasKey ? "A key is saved. Leave this empty to keep it." : "";
-  fillDevices(s.deviceName || "");
+  fillDevices(touched.has("device") ? $("device").value : s.deviceName || "");
+  const pick = touched.has("song") ? $("song").value : s.song;
   $("song").innerHTML = setup.songs.map(n => `<option>${esc(n)}</option>`).join("") || "<option value=''>no test songs found</option>";
-  if (s.song) $("song").value = s.song;
-  $("playSong").checked = s.playSong !== false;
-  document.querySelector(`input[name=source][value=${s.source === "song" ? "song" : "input"}]`).checked = true;
+  if (pick) $("song").value = pick;
+  if (!touched.has("playSong")) $("playSong").checked = s.playSong !== false;
+  if (!touched.has("source")) document.querySelector(`input[name=source][value=${s.source === "song" ? "song" : "input"}]`).checked = true;
   showSource();
   if (!s.server || !s.hasKey) $("setup").open = true;
 }
@@ -139,8 +142,11 @@ function autosave() {
     } catch (e) { $("saved").textContent = e.message; }
   }, 600);
 }
-["server", "key", "device", "song", "playSong"].forEach(id => { $(id).addEventListener("input", autosave); $(id).addEventListener("change", autosave); });
-document.querySelectorAll("input[name=source]").forEach(r => r.addEventListener("change", autosave));
+["server", "key", "device", "song", "playSong"].forEach(id => {
+  const mark = () => { touched.add(id); autosave(); };
+  $(id).addEventListener("input", mark); $(id).addEventListener("change", mark);
+});
+document.querySelectorAll("input[name=source]").forEach(r => r.addEventListener("change", () => { touched.add("source"); autosave(); }));
 // refresh the input list now and then, so a newly plugged-in sound card shows up
 setInterval(() => refreshDevices().catch(() => {}), 10000);
 
