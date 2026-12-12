@@ -1840,3 +1840,36 @@ p {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------------------------------------------------------------- where the fan stands (src/areas.ts) */
+.venue-name { margin: 0 0 10px; }
+.find-spot { min-height: 50px; border-color: var(--color-mint); background: rgba(124, 245, 196, 0.12); color: var(--color-mint); font-size: 16px; }
+.spot-card { display: grid; grid-template-columns: 14px 1fr auto; gap: 12px; align-items: center; margin: 6px 0 12px; padding: 12px 14px; border: 1px solid var(--color-mint); border-radius: 16px; background: rgba(124, 245, 196, 0.08); }
+.spot-card > i { width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 12px currentColor; }
+.spot-card div { display: grid; min-width: 0; }
+.spot-card small { color: var(--color-muted); font-size: 12px; }
+.spot-card b { font-size: 18px; }
+.spot-message { color: #ffe66d; }
+.skip-link { display: block; width: 100%; margin-top: 10px; border: 0; background: none; color: var(--color-muted); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; padding: 6px; }
+.join-hint { margin: 0; text-align: center; font-size: 13px; }
+.vmap { display: grid; gap: 10px; margin-top: 8px; }
+.vmap-stage { display: flex; justify-content: center; padding: 3px; border-radius: 10px 10px 2px 2px; background: rgba(245, 240, 255, 0.12); color: #b0a7c7; font-size: 11px; font-weight: 850; letter-spacing: 0.16em; }
+.vmap-grid { display: grid; gap: 3px; }
+.vmap-cell { aspect-ratio: 1.4; min-height: 0; border: 0; border-radius: 6px; padding: 0; background: var(--c); opacity: 0.75; transition: opacity 160ms ease, transform 160ms ease; }
+.vmap-cell.dim { opacity: 0.22; }
+.vmap-cell.on { opacity: 1; box-shadow: 0 0 14px var(--c); }
+.vmap-cell.empty { background: rgba(245, 240, 255, 0.05); opacity: 1; }
+.vmap-list { display: grid; gap: 6px; }
+.vmap-area { display: grid; grid-template-columns: 12px 1fr; gap: 10px; align-items: center; min-height: 44px; border: 1px solid rgba(245, 240, 255, 0.16); border-radius: 12px; padding: 6px 12px; background: rgba(30, 27, 46, 0.5); color: #f5f0ff; text-align: left; }
+.vmap-area i { width: 12px; height: 12px; border-radius: 50%; }
+.vmap-area span { display: grid; }
+.vmap-area small { color: var(--color-muted); font-size: 12px; }
+.vmap-area.on { border-color: var(--color-mint); background: rgba(124, 245, 196, 0.12); }
+.vmap.compact .vmap-list, .vmap.many .vmap-list { grid-template-columns: 1fr 1fr; }
+.vmap.many .vmap-area { padding: 6px 8px; font-size: 14px; }
+.vmap.compact .vmap-cell { aspect-ratio: 2; }
+.quick-menu .vmap-area, .quick-menu .vmap-cell { margin: 0; width: auto; min-height: 0; }
+.quick-menu .vmap-area { min-height: 40px; padding: 6px 8px; background: rgba(30, 27, 46, 0.62); font-size: 13px; }
+.quick-menu .vmap-cell { padding: 0; border: 0; background: var(--c); }
+.quick-menu .vmap-area.on { border-color: var(--color-mint); background: rgba(124, 245, 196, 0.12); }
+.quick-menu .menu-skip { background: transparent; }

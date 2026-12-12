@@ -1,6 +1,7 @@
 import "./style.css";
 import { ClockSync } from "./clock-sync";
 import { isPhoneDevice } from "./device";
+import { areaName, bindVenueMap, loadVenue, locateFan, venueMapHtml, type Venue } from "./areas";
 
 if (window.location.pathname === "/stage" || window.location.pathname === "/stage/") {
   void import("./stage");
@@ -15,8 +16,6 @@ if (!app) throw new Error("App root not found");
 
 document.documentElement.dataset.deviceType = isPhoneDevice() ? "phone" : "desktop";
 
-type Column = "Left" | "Center" | "Right";
-type Row = "Front" | "Middle" | "Back";
 type Screen = "join" | "ready" | "show";
 type ShowPhase = "loading" | "waiting" | "poll" | "pulse" | "error";
 
@@ -47,13 +46,6 @@ interface RoomCue {
   p: { color?: string; colors?: string[]; hz?: number; speed?: number; intensity?: number; showpiece?: boolean };
 }
 
-interface VenueArea {
-  id: string;
-  name: string;
-  outline: { lat: number; lng: number }[] | null;
-  map: { x: number; y: number };
-}
-
 interface TempoSegment {
   bpm: number;
   b0: number;
@@ -63,10 +55,14 @@ interface TempoSegment {
 const state = {
   screen: "join" as Screen,
   phase: "loading" as ShowPhase,
-  column: "Center" as Column,
-  row: "Middle" as Row,
+  venue: null as Venue | null,
+  venueError: "",
   areaId: null as string | null,
-  locationMessage: "Location is optional. Only the matched area is shared; you can choose a spot manually.",
+  spot: "none" as "none" | "located" | "picked" | "remembered" | "skipped",
+  showPicker: false,
+  locating: false,
+  locationMessage: "",
+  menuNotice: "",
   calm: true,
   operatorColor: null as string | null,
   bpm: 120,
@@ -99,6 +95,7 @@ const palette = {
 
 const pulseDurationMs = 8_000;
 const voterIdKey = "foxlight-voter-id";
+const spotKey = "foxlight-spot";
 
 let pollTimer: number | undefined;
 let pollRetryTimer: number | undefined;
@@ -133,7 +130,22 @@ function createVoterId() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+function spotSummaryHtml() {
+  const area = areaName(state.venue, state.areaId);
+  if (!area) return "";
+  const how = state.spot === "located" ? "Found from your location" : state.spot === "remembered" ? "From last time" : "Picked on the map";
+  return `
+    <div class="spot-card" role="status">
+      <i style="background:${area.color}" aria-hidden="true"></i>
+      <div><small>You're in</small><b>${escapeHtml(area.name)}</b><small>${escapeHtml(area.landmark || how)}</small></div>
+      <button class="secondary-button" id="change-spot" type="button">Change</button>
+    </div>`;
+}
+
 function renderJoin() {
+  const venue = state.venue;
+  const canLocate = Boolean(venue?.locate);
+  const showMap = Boolean(venue) && (!canLocate || state.showPicker || (!state.areaId && state.spot !== "none"));
   app!.innerHTML = `
     <main class="join-screen">
       <section class="join-card" aria-labelledby="join-title">
@@ -144,44 +156,21 @@ function renderJoin() {
             <h1 id="join-title">Turn your phone into a light</h1>
           </div>
         </header>
-        ${document.documentElement.dataset.deviceType === "phone" ? "" : `<p class="subtitle">Pick where you're standing so your phone becomes one pixel of the show.</p>`}
-  
-        <div class="picker" aria-label="Choose your seat zone">
-          <div class="picker-heading">
-            <span>Choose your spot</span>
-            <button class="secondary-button" id="skip-seat" type="button">Skip</button>
-          </div>
-          <button class="secondary-button location-button" id="use-location" type="button">Use my location</button>
-          <p class="picker-hint" id="location-status" role="status">${escapeHtml(state.locationMessage)}</p>
-          <p class="picker-hint">Tap a square. The mint dot shows your selected spot.</p>
-          <div class="seat-map">
-            <div class="seat-axis" aria-hidden="true">
-              <span>Front</span><span>Middle</span><span>Back</span>
-            </div>
-            <div class="seat-map-area">
-              <div class="stage-edge" aria-hidden="true"><span>STAGE</span></div>
-              <div class="seat-grid" role="radiogroup" aria-label="Seat position">
-                ${(["Front", "Middle", "Back"] as Row[]).map((row) =>
-                  (["Left", "Center", "Right"] as Column[]).map((column) => `
-                <button
-                  class="seat ${state.column === column && state.row === row ? "selected" : ""}"
-                  type="button"
-                  role="radio"
-                  aria-checked="${state.column === column && state.row === row}"
-                  data-column="${column}"
-                  data-row="${row}"
-                  aria-label="${column}, ${row}"
-                >
-                  ${state.column === column && state.row === row ? '<span class="seat-dot" aria-hidden="true"></span>' : ""}
-                </button>
-              `).join("")
-                ).join("")}
-              </div>
-              <div class="column-labels" aria-hidden="true">
-                <span>Left</span><span>Center</span><span>Right</span>
-              </div>
-            </div>
-          </div>
+        ${document.documentElement.dataset.deviceType === "phone" ? "" : `<p class="subtitle">Tell us where you're standing so your phone lights up with the people around you.</p>`}
+
+        <div class="picker" aria-label="Where you're standing">
+          <div class="picker-heading"><span>Where are you standing?</span></div>
+          ${venue ? `<p class="picker-hint venue-name">${escapeHtml(venue.name)}</p>` : ""}
+          ${state.areaId && !state.showPicker ? spotSummaryHtml() : ""}
+          ${canLocate && !(state.areaId && !state.showPicker) ? `
+          <button class="location-button find-spot" id="use-location" type="button" ${state.locating ? "disabled" : ""}>
+            ${state.locating ? "Finding your spot…" : "📍 Find my spot"}
+          </button>
+          <p class="picker-hint">Only your area is shared, never your location.</p>` : ""}
+          ${state.locationMessage ? `<p class="picker-hint spot-message" id="location-status" role="status">${escapeHtml(state.locationMessage)}</p>` : ""}
+          ${showMap && venue ? venueMapHtml(venue, state.areaId) : ""}
+          ${!venue ? `<p class="picker-hint">${state.venueError ? escapeHtml(state.venueError) : "Loading the venue map…"}</p>` : ""}
+          <button class="skip-link" id="skip-seat" type="button">${state.spot === "skipped" ? "✓ Joining the whole crowd, no area" : "Skip: just join the whole crowd"}</button>
         </div>
 
         <aside class="join-options">
@@ -194,136 +183,113 @@ function renderJoin() {
             <span>Join the show</span>
             <span aria-hidden="true">→</span>
           </button>
+          ${!state.areaId ? `<p class="picker-hint join-hint">Without an area you still get every whole-crowd effect.</p>` : ""}
           ${state.error ? `<p class="join-error" role="alert">${escapeHtml(state.error)}</p>` : ""}
         </aside>
       </section>
     </main>
   `;
 
-  document.querySelectorAll<HTMLButtonElement>("[data-column]").forEach((button) => {
-    button.addEventListener("click", () => {
-      state.column = button.dataset.column as Column;
-      state.row = button.dataset.row as Row;
-      state.areaId = null;
-      state.locationMessage = "Using your manually selected spot.";
-      renderJoin();
-    });
+  bindVenueMap(app!, (areaId) => {
+    setSpot(areaId, "picked");
+    state.showPicker = false;
+    state.locationMessage = "";
+    renderJoin();
+  });
+
+  document.querySelector("#change-spot")?.addEventListener("click", () => {
+    state.showPicker = true;
+    state.locationMessage = "Tap your area on the map.";
+    renderJoin();
   });
 
   document.querySelector("#skip-seat")?.addEventListener("click", () => {
-    state.column = "Center";
-    state.row = "Middle";
-    state.areaId = null;
-    state.locationMessage = "Using the center spot.";
+    setSpot(null, "skipped");
+    state.showPicker = false;
+    state.locationMessage = "You'll get every whole-crowd effect, but not the ones for one area. You can pick an area later from the ••• menu.";
     renderJoin();
   });
 
   document.querySelector("#use-location")?.addEventListener("click", () => {
-    void locateArea();
+    void findMySpot();
   });
 
   document.querySelector("#join-button")?.addEventListener("click", joinShow);
 }
 
-async function locateArea() {
-  const button = document.querySelector<HTMLButtonElement>("#use-location");
-  const status = document.querySelector<HTMLElement>("#location-status");
-  const pickerButtons = document.querySelectorAll<HTMLButtonElement>("#skip-seat, [data-column], #join-button");
-  if (button) button.disabled = true;
-  pickerButtons.forEach((pickerButton) => { pickerButton.disabled = true; });
-  if (status) status.textContent = "Finding your area…";
+/** The fan's area (null: whole crowd only), remembered for this venue on this phone. */
+function setSpot(areaId: string | null, how: typeof state.spot) {
+  state.areaId = areaId;
+  state.spot = how;
   try {
-    const position = await currentPosition();
-    const response = await fetch("/api/venue");
-    const payload: unknown = await response.json();
-    if (!response.ok) {
-      const message = isRecord(payload) && typeof payload.error === "string" ? payload.error : `Venue request failed (${response.status}).`;
-      throw new Error(message);
-    }
-    const areas = readVenueAreas(payload);
-    const area = areas.find((candidate) => candidate.outline
-      && containsLocation(position.coords.latitude, position.coords.longitude, candidate.outline));
-    if (!area) {
-      state.areaId = null;
-      state.locationMessage = "No drawn area contains this location. Choose a spot manually.";
-    } else {
-      state.areaId = area.id;
-      state.column = area.map.x < 1 / 3 ? "Left" : area.map.x > 2 / 3 ? "Right" : "Center";
-      state.row = area.map.y < 1 / 3 ? "Front" : area.map.y > 2 / 3 ? "Back" : "Middle";
-      state.locationMessage = `Matched ${area.name}. Only this area ID will be sent.`;
-    }
+    window.localStorage.setItem(spotKey, JSON.stringify({ venueId: state.venue?.id, areaId, how }));
+  } catch {
+    // private mode: the spot just isn't remembered
+  }
+}
+
+async function refreshVenue() {
+  try {
+    state.venue = await loadVenue();
+    state.venueError = "";
   } catch (error) {
+    state.venueError = error instanceof Error ? error.message : "Could not load the venue map.";
+    return;
+  }
+  if (state.areaId && !areaName(state.venue, state.areaId)) {
     state.areaId = null;
-    state.locationMessage = `${error instanceof Error ? error.message : "Location could not be determined."} Choose a spot manually instead.`;
-  } finally {
-    if (status) status.textContent = state.locationMessage;
-    if (button) button.disabled = false;
-    pickerButtons.forEach((pickerButton) => { pickerButton.disabled = false; });
+    if (state.spot !== "skipped") state.spot = "none";
   }
 }
 
-function currentPosition(): Promise<GeolocationPosition> {
-  if (!navigator.geolocation) return Promise.reject(new Error("Location is unavailable in this browser."));
-  return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(resolve, (error) => {
-      const message = error.code === error.PERMISSION_DENIED ? "Location permission was denied."
-        : error.code === error.POSITION_UNAVAILABLE ? "Your location is unavailable."
-          : "Location lookup timed out.";
-      reject(new Error(message));
-    }, { enableHighAccuracy: false, maximumAge: 30_000, timeout: 10_000 });
-  });
-}
-
-function readVenueAreas(value: unknown): VenueArea[] {
-  if (!isRecord(value) || !Array.isArray(value.areas)) throw new Error("The venue API returned invalid areas.");
-  const areas: VenueArea[] = [];
-  for (const area of value.areas) {
-    if (!isRecord(area) || typeof area.id !== "string" || typeof area.name !== "string"
-      || !isRecord(area.map) || typeof area.map.x !== "number" || !Number.isFinite(area.map.x)
-      || typeof area.map.y !== "number" || !Number.isFinite(area.map.y)) {
-      throw new Error("The venue API returned an invalid area.");
+/** First visit: load the venue and anything remembered from earlier tonight. */
+async function startJoin() {
+  await refreshVenue();
+  try {
+    const saved: unknown = JSON.parse(window.localStorage.getItem(spotKey) ?? "null");
+    if (isRecord(saved) && saved.venueId === state.venue?.id) {
+      if (typeof saved.areaId === "string" && areaName(state.venue, saved.areaId)) {
+        state.areaId = saved.areaId;
+        state.spot = "remembered";
+      } else if (saved.how === "skipped") state.spot = "skipped";
     }
-    let outline: VenueArea["outline"] = null;
-    if (area.outline !== null) {
-      if (!Array.isArray(area.outline) || area.outline.length < 3) {
-        throw new Error(`Area ${area.name} has an invalid outline.`);
-      }
-      const points: { lat: number; lng: number }[] = [];
-      for (const point of area.outline) {
-        if (!isVenuePoint(point)) throw new Error(`Area ${area.name} has an invalid outline.`);
-        points.push({ lat: point.lat, lng: point.lng });
-      }
-      outline = points;
-    }
-    areas.push({ id: area.id, name: area.name, outline, map: { x: area.map.x, y: area.map.y } });
+  } catch {
+    // nothing remembered
   }
-  if (areas.length === 0 || !areas.some((area) => area.outline)) {
-    throw new Error("No mapped area outlines are configured.");
-  }
-  return areas;
+  if (state.screen === "join") renderJoin();
 }
 
-function containsLocation(lat: number, lng: number, outline: { lat: number; lng: number }[]) {
-  let inside = false;
-  for (let i = 0, j = outline.length - 1; i < outline.length; j = i, i += 1) {
-    const current = outline[i];
-    const previous = outline[j];
-    const cross = (lng - current.lng) * (previous.lat - current.lat)
-      - (lat - current.lat) * (previous.lng - current.lng);
-    if (Math.abs(cross) < 1e-10
-      && lng >= Math.min(current.lng, previous.lng) && lng <= Math.max(current.lng, previous.lng)
-      && lat >= Math.min(current.lat, previous.lat) && lat <= Math.max(current.lat, previous.lat)) return true;
-    const crosses = (current.lat > lat) !== (previous.lat > lat)
-      && lng < ((previous.lng - current.lng) * (lat - current.lat)) / (previous.lat - current.lat) + current.lng;
-    if (crosses) inside = !inside;
+/** One tap: the phone works out the area from its location; unsure or outside, the map opens. */
+async function findMySpot(): Promise<boolean> {
+  if (!state.venue) await refreshVenue();
+  const venue = state.venue;
+  if (!venue) return false;
+  state.locating = true;
+  state.locationMessage = "";
+  if (state.screen === "join") renderJoin();
+  const result = await locateFan(venue);
+  state.locating = false;
+  let found = false;
+  if (result.kind === "found") {
+    setSpot(result.areaId, "located");
+    state.showPicker = false;
+    state.locationMessage = "";
+    found = true;
+  } else if (result.kind === "edge") {
+    if (result.guess) setSpot(result.guess, "located");
+    state.showPicker = true;
+    state.locationMessage = result.guess
+      ? `You seem to be near the edge of ${areaName(venue, result.guess)?.name}. Is that right? Tap your area to confirm or change it.`
+      : "Your phone could only tell roughly where you are. Tap your area on the map.";
+  } else if (result.kind === "outside") {
+    state.showPicker = true;
+    state.locationMessage = `You don't seem to be at ${venue.name} right now. Tap your area on the map.`;
+  } else {
+    state.showPicker = true;
+    state.locationMessage = `${result.message} Tap your area on the map instead.`;
   }
-  return inside;
-}
-
-function isVenuePoint(value: unknown): value is { lat: number; lng: number } {
-  return isRecord(value)
-    && typeof value.lat === "number" && Number.isFinite(value.lat) && Math.abs(value.lat) <= 90
-    && typeof value.lng === "number" && Number.isFinite(value.lng) && Math.abs(value.lng) <= 180;
+  if (state.screen === "join") renderJoin();
+  return found;
 }
 
 async function requestWakeLock() {
@@ -420,26 +386,37 @@ function renderShowMenu() {
   return `
     <button class="menu-button" id="menu-button" type="button" aria-label="Show options" title="Show options" aria-expanded="false">•••</button>
     <aside class="quick-menu" id="quick-menu" aria-label="Show options" hidden>
-      <div class="menu-seat-picker">
-        <span class="menu-seat-title">Change your spot</span>
-        <div class="menu-seat-grid">
-          ${(["Front", "Middle", "Back"] as Row[]).map((row) =>
-            (["Left", "Center", "Right"] as Column[]).map((column) => `
-              <button
-                class="menu-seat-button ${state.column === column && state.row === row ? "selected" : ""}"
-                type="button"
-                data-menu-column="${column}"
-                data-menu-row="${row}"
-                aria-label="${column}, ${row}"
-                aria-pressed="${state.column === column && state.row === row}"
-              >${column}<small>${row}</small></button>
-            `).join("")
-          ).join("")}
-        </div>
-      </div>
+      <div class="menu-seat-picker" id="menu-spot">${menuSpotHtml()}</div>
       <button id="leave-button" type="button">Leave show</button>
     </aside>
   `;
+}
+
+function menuSpotHtml() {
+  const venue = state.venue;
+  const area = areaName(venue, state.areaId);
+  return `
+    <span class="menu-seat-title">${escapeHtml(state.menuNotice || (area ? `You're in ${area.name}` : "You're with the whole crowd"))}</span>
+    ${venue ? venueMapHtml(venue, state.areaId, { compact: true }) : ""}
+    ${venue?.locate ? `<button class="menu-locate" id="menu-locate" type="button" ${state.locating ? "disabled" : ""}>${state.locating ? "Finding your spot…" : "📍 Find my spot again"}</button>` : ""}
+    ${state.areaId ? `<button class="menu-skip" id="menu-skip" type="button">No area: whole crowd only</button>` : ""}
+  `;
+}
+
+function attachMenuSpot() {
+  const root = document.querySelector<HTMLElement>("#menu-spot");
+  if (!root) return;
+  bindVenueMap(root, (areaId) => { void changeSpot(areaId, "picked"); });
+  root.querySelector("#menu-skip")?.addEventListener("click", () => { void changeSpot(null, "skipped"); });
+  root.querySelector("#menu-locate")?.addEventListener("click", async () => {
+    const before = state.areaId;
+    state.menuNotice = "";
+    await findMySpot();
+    if (state.areaId !== before) await changeSpot(state.areaId, state.spot, true);
+    else if (!state.showPicker) state.menuNotice = "Still in the same area.";
+    else state.menuNotice = state.locationMessage;
+    updateMenuSpot();
+  });
 }
 
 function attachShowMenu() {
@@ -449,6 +426,7 @@ function attachShowMenu() {
     if (!quickMenu || !menuButton) return;
     quickMenu.hidden = !quickMenu.hidden;
     menuButton.setAttribute("aria-expanded", String(!quickMenu.hidden));
+    if (quickMenu.hidden) state.menuNotice = "";
     if (state.screen === "ready") {
       if (quickMenu.hidden) scheduleReadyTransition();
       else {
@@ -458,15 +436,20 @@ function attachShowMenu() {
     }
   });
 
-  document.querySelectorAll<HTMLButtonElement>("[data-menu-column]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const column = button.dataset.menuColumn as Column;
-      const row = button.dataset.menuRow as Row;
-      void changeSpot(column, row);
-    });
-  });
-
+  attachMenuSpot();
   document.querySelector("#leave-button")?.addEventListener("click", leaveShow);
+}
+
+function openMenu() {
+  const quickMenu = document.querySelector<HTMLElement>("#quick-menu");
+  const menuButton = document.querySelector<HTMLButtonElement>("#menu-button");
+  if (!quickMenu || !menuButton) return;
+  quickMenu.hidden = false;
+  menuButton.setAttribute("aria-expanded", "true");
+  if (state.screen === "ready") {
+    window.clearTimeout(readyTimer);
+    readyTimer = undefined;
+  }
 }
 
 function scheduleReadyTransition() {
@@ -486,53 +469,50 @@ function setCalmState(enabled: boolean) {
   });
 }
 
-async function changeSpot(column: Column, row: Row) {
-  const menu = document.querySelector<HTMLElement>("#quick-menu");
-  const menuButton = document.querySelector<HTMLButtonElement>("#menu-button");
-  if (menu) menu.hidden = true;
-  menuButton?.setAttribute("aria-expanded", "false");
-  if (state.column === column && state.row === row && !state.areaId) {
-    updateMenuSeatSelection();
-    if (state.screen === "ready") scheduleReadyTransition();
-    return;
+/** Move to another area (null: whole crowd only) while in the show: the phone tells the room, no reconnect. */
+async function changeSpot(areaId: string | null, how: typeof state.spot, keepNotice = false) {
+  setSpot(areaId, how);
+  if (!keepNotice) state.menuNotice = "";
+  const socket = state.roomSocket;
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ t: "area.set", areaId }));
   }
-
-  state.column = column;
-  state.row = row;
-  state.areaId = null;
-  state.locationMessage = "Using your manually selected spot.";
-  const previousSocket = state.roomSocket;
-  state.clockSync?.close();
-  state.clockSync = null;
-  state.roomSocket = null;
-  previousSocket?.close();
-  updateReadyConnection(false);
-  updateMenuSeatSelection();
-
-  try {
-    await connectToRoom();
-    updateReadyConnection(true);
-    if (state.screen === "ready") {
-      renderReady();
-      scheduleReadyTransition();
-    } else {
-      updateMenuSeatSelection();
-      updatePollUI();
-    }
-  } catch (error) {
-    state.error = error instanceof Error ? error.message : "Could not update your spot.";
-    updateReadyConnection(false, state.error);
-    if (state.screen === "show") updatePollUI();
-    if (state.screen === "ready") scheduleReadyTransition();
-  }
+  updateMenuSpot();
 }
 
-function updateMenuSeatSelection() {
-  document.querySelectorAll<HTMLButtonElement>("[data-menu-column]").forEach((button) => {
-    const selected = button.dataset.menuColumn === state.column && button.dataset.menuRow === state.row;
-    button.classList.toggle("selected", selected);
-    button.setAttribute("aria-pressed", String(selected));
-  });
+function updateMenuSpot() {
+  const root = document.querySelector<HTMLElement>("#menu-spot");
+  if (!root) return;
+  root.innerHTML = menuSpotHtml();
+  attachMenuSpot();
+}
+
+/** The organizer switched venue or redrew it: find the area again, or ask. */
+async function onVenueChanged() {
+  const before = state.areaId;
+  await refreshVenue();
+  if (state.screen === "join") {
+    renderJoin();
+    return;
+  }
+  if (state.areaId === before && before) {
+    updateMenuSpot();
+    return;
+  }
+  if (state.spot === "located" && state.venue?.locate) {
+    const found = await findMySpot();
+    if (found) {
+      await changeSpot(state.areaId, "located", true);
+      state.menuNotice = `The map changed: you're now in ${areaName(state.venue, state.areaId)?.name}.`;
+      updateMenuSpot();
+      return;
+    }
+  }
+  if (state.spot !== "skipped") {
+    state.menuNotice = "The organizer changed the map. Tap your area:";
+    updateMenuSpot();
+    openMenu();
+  }
 }
 
 function updateReadyConnection(connected: boolean, message?: string) {
@@ -563,6 +543,7 @@ function leaveShow() {
 }
 
 async function connectToRoom() {
+  await refreshVenue(); // an area from an older map would be refused
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const socket = new WebSocket(`${protocol}//${location.host}/ws`);
   const clock = new ClockSync(socket);
@@ -591,10 +572,6 @@ async function connectToRoom() {
   }
   socket.send(JSON.stringify({
     t: "hello",
-    zone: {
-      c: state.column === "Left" ? "L" : state.column === "Right" ? "R" : "C",
-      r: state.row === "Front" ? "F" : state.row === "Back" ? "B" : "M",
-    },
     ...(state.areaId ? { areaId: state.areaId } : {}),
   }));
 
@@ -657,6 +634,8 @@ function onRoomMessage(event: MessageEvent) {
   } else if (message.t === "operator.color.reset") {
     state.operatorColor = null;
     state.cues = state.cues.filter((cue) => cue.fx !== "pulse" && cue.fx !== "strobe");
+  } else if (message.t === "venue") {
+    void onVenueChanged();
   } else if (message.t === "error" && typeof message.error === "string") {
     state.error = message.error;
     if (state.screen === "show") updatePollUI();
@@ -1190,4 +1169,5 @@ document.addEventListener("visibilitychange", () => {
 
 if (window.location.pathname !== "/stage" && window.location.pathname !== "/stage/") {
   renderJoin();
+  void startJoin();
 }
