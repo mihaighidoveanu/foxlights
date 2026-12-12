@@ -90,7 +90,7 @@ function onMessage(m) {
     tempos = tempos.filter(s => s.b0 < m.b0).concat([{ bpm: m.bpm, b0: m.b0, bpb: m.bpb }]);
     document.getElementById("bpm").value = m.bpm;
   } else if (m.t === "cue") {
-    cues = cues.filter(c => c.id !== m.id).concat([m]);
+    if (m.fx !== "beat") cues = cues.filter(c => c.id !== m.id).concat([m]); // this page draws the beat from the tempo
   }
 }
 setInterval(ping, 20000);
@@ -108,8 +108,8 @@ function frame() {
   let color = "#000000", level = 0;
   if (active?.fx === "blackout") level = 0;
   else if (active?.fx === "solid") { color = active.p.color; level = 1; }
-  else if (active && sinceB0 >= 0) {
-    color = active.p.color || "#7CF5C4";
+  else if (sinceB0 >= 0) {
+    color = "#7CF5C4";
     const downbeat = ((n % seg.bpb) + seg.bpb) % seg.bpb === 0;
     level = (downbeat ? 1 : 0.55) * Math.exp(-phase / 110);
   }

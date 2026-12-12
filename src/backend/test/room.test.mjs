@@ -26,14 +26,95 @@ test("the room starts with the configured beat, first bar at least the lead time
   assert.ok(tempo.b0 >= 1_500);
 });
 
-test("a running heartbeat cue makes the beat visible from the first bar", () => {
+test("no open-ended cue: the unchanged frontend paints any running cue as a solid colour", () => {
+  const room = createRoom({ roomNow: fakeClock().now, bpm: 120 });
+  assert.deepEqual(room.cues(), []);
+});
+
+test("beat flashes go out ahead of time, one short cue per beat, never inside the lead window", () => {
+  const clock = fakeClock();
+  const room = createRoom({ roomNow: clock.now, bpm: 120, lead: 1_500 });
+  const fan = fakeConn();
+  join(room, fan);
+  const { b0 } = room.tempo();
+  for (clock.t = 0; clock.t <= 6_000; clock.t += 250) room.scheduleBeats();
+  const flashes = fan.sent.filter((m) => m.t === "cue" && m.fx === "beat");
+  const times = flashes.map((f) => f.at);
+  assert.deepEqual(times.slice(0, 4), [b0, b0 + 500, b0 + 1_000, b0 + 1_500]);
+  assert.equal(new Set(times).size, times.length, "each beat flashed once");
+  for (const f of flashes) {
+    assert.ok(f.dur > 0 && f.dur < 500, "short flash");
+    assert.match(f.p.color, /^#[\da-f]{6}$/i);
+  }
+  // sent at least the lead time ahead: the last flash is no later than now + lead
+  assert.ok(times.at(-1) < 6_000 + 1_500);
+  assert.ok(times.at(-1) >= 6_000 + 1_500 - 500);
+});
+
+test("the first beat of each bar flashes brighter", () => {
   const clock = fakeClock();
   const room = createRoom({ roomNow: clock.now, bpm: 120 });
-  const beat = room.cues().find((c) => c.fx === "heartbeat");
-  assert.ok(beat, "heartbeat cue exists");
-  assert.equal(beat.at, room.tempo().b0);
-  assert.equal(beat.dur, OPEN_ENDED_MS);
-  assert.equal(typeof beat.p.color, "string");
+  const fan = fakeConn();
+  join(room, fan);
+  for (clock.t = 0; clock.t <= 4_000; clock.t += 250) room.scheduleBeats();
+  const [d, b1, b2, b3, d2] = fan.sent.filter((m) => m.fx === "beat");
+  assert.equal(d.p.color, d2.p.color);
+  assert.notEqual(d.p.color, b1.p.color);
+  assert.equal(b1.p.color, b2.p.color);
+  assert.equal(b2.p.color, b3.p.color);
+});
+
+test("beat flashes follow a tempo change from its first bar", () => {
+  const clock = fakeClock();
+  const room = createRoom({ roomNow: clock.now, bpm: 120, lead: 1_500 });
+  const fan = fakeConn();
+  join(room, fan);
+  const stage = fakeConn("stage");
+  room.addConnection(stage);
+  for (clock.t = 0; clock.t <= 3_000; clock.t += 250) room.scheduleBeats();
+  room.handleMessage(stage, { t: "tempo.set", bpm: 100 });
+  const change = fan.last("tempo");
+  for (; clock.t <= 9_000; clock.t += 250) room.scheduleBeats();
+  const times = fan.sent.filter((m) => m.fx === "beat").map((m) => m.at);
+  const before = times.filter((t) => t < change.b0);
+  const after = times.filter((t) => t >= change.b0);
+  assert.equal(after[0], change.b0);
+  assert.equal(after[1] - after[0], 600);
+  assert.equal(before.at(-1), change.b0 - 500);
+});
+
+test("no beat flashes while an operator colour or blackout is showing", () => {
+  const clock = fakeClock();
+  const room = createRoom({ roomNow: clock.now, bpm: 120, lead: 1_500 });
+  const fan = fakeConn();
+  join(room, fan);
+  const stage = fakeConn("stage");
+  room.addConnection(stage);
+  clock.t = 2_000;
+  room.handleMessage(stage, { t: "cue.fire", fx: "solid", dur: 4_000, p: { color: "#FF806E" } });
+  const solid = fan.last("cue");
+  for (; clock.t <= 12_000; clock.t += 250) room.scheduleBeats();
+  const during = fan.sent.filter((m) => m.fx === "beat" && m.at >= solid.at && m.at < solid.at + solid.dur);
+  assert.equal(during.length, 0);
+  assert.ok(fan.sent.some((m) => m.fx === "beat" && m.at >= solid.at + solid.dur), "beat comes back after");
+});
+
+test("fast songs flash every other beat so the screen never goes past 2 flashes a second", () => {
+  const clock = fakeClock();
+  const room = createRoom({ roomNow: clock.now, bpm: 180 });
+  const fan = fakeConn();
+  join(room, fan);
+  for (clock.t = 0; clock.t <= 8_000; clock.t += 250) room.scheduleBeats();
+  const times = fan.sent.filter((m) => m.fx === "beat").map((m) => m.at);
+  for (let i = 1; i < times.length; i += 1) assert.ok(times[i] - times[i - 1] >= 500 - 1e-6);
+});
+
+test("beat flashes are not kept in the running cue list", () => {
+  const clock = fakeClock();
+  const room = createRoom({ roomNow: clock.now });
+  join(room, fakeConn());
+  for (clock.t = 0; clock.t <= 4_000; clock.t += 250) room.scheduleBeats();
+  assert.equal(room.cues().some((c) => c.fx === "beat"), false);
 });
 
 test("welcome carries room time, tempo and the running cues", () => {
@@ -45,7 +126,6 @@ test("welcome carries room time, tempo and the running cues", () => {
   assert.equal(w.roomTime, 12_345);
   assert.deepEqual(w.tempo, room.tempo());
   assert.ok(Array.isArray(w.tempos) && w.tempos.length >= 1);
-  assert.ok(w.cues.some((c) => c.fx === "heartbeat"));
   assert.equal(typeof w.cid, "string");
   assert.equal(typeof w.deviceId, "string");
   assert.equal(w.cfg.maxFlashHz, 2);

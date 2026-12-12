@@ -79,6 +79,6 @@ test("a phone that joins late gets the same beat grid as everyone else", async (
   const a = early.messages.find((m) => m.t === "welcome");
   const b = late.messages.find((m) => m.t === "welcome");
   assert.deepEqual(b.tempo, a.tempo);
-  assert.deepEqual(b.cues.find((c) => c.fx === "heartbeat"), a.cues.find((c) => c.fx === "heartbeat"));
+  assert.deepEqual(b.tempos, a.tempos);
   early.close(); late.close();
 });

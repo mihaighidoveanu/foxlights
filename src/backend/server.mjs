@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
 import { createRoomClock } from "./src/clock.mjs";
 import { createRoom } from "./src/room.mjs";
+import { createPolls, PollError } from "./src/poll.mjs";
 
 /**
  * Foxlight backend: one process, one room, state in memory.
@@ -16,13 +17,47 @@ export async function startServer({
   stageKey = process.env.STAGE_KEY ?? "local-demo-key",
   heartbeatMs = 15_000,
   lead = 1_500,
+  pollDurationMs = 15_000,
 } = {}) {
   const roomNow = createRoomClock();
   const room = createRoom({ roomNow, bpm, lead });
+  const polls = createPolls({ now: roomNow, durationMs: pollDurationMs });
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16_384 });
+
+  const sendJson = (res, status, data) => {
+    res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(data));
+  };
+
+  async function readBody(req) {
+    let size = 0;
+    const chunks = [];
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > 2_048) throw new PollError(413, "Request body is too large.");
+      chunks.push(chunk);
+    }
+    try {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+      if (body === null || typeof body !== "object" || Array.isArray(body)) throw new Error();
+      return body;
+    } catch {
+      throw new PollError(400, "Request body must be a JSON object.");
+    }
+  }
+
+  const pollRoutes = { "/api/poll/reinitialize": "reinitialize", "/api/poll/status": "status", "/api/poll/vote": "vote" };
 
   const http = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
+    const pollAction = req.method === "POST" ? pollRoutes[url.pathname] : undefined;
+    if (pollAction) {
+      readBody(req).then((body) => sendJson(res, 200, polls[pollAction](body))).catch((error) => {
+        if (error instanceof PollError) sendJson(res, error.status, { error: error.message });
+        else sendJson(res, 500, { error: "The poll service encountered an internal error." });
+      });
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/health") {
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(JSON.stringify({ ok: true }));
@@ -91,6 +126,9 @@ export async function startServer({
 
   const timer = setInterval(() => room.heartbeat(), heartbeatMs);
   timer.unref();
+  room.scheduleBeats();
+  const beatTimer = setInterval(() => room.scheduleBeats(), 100);
+  beatTimer.unref();
 
   await new Promise((resolve) => http.listen(port, host, resolve));
   const actualPort = http.address().port;
@@ -101,6 +139,7 @@ export async function startServer({
     wsUrl: `ws://127.0.0.1:${actualPort}/ws`,
     async close() {
       clearInterval(timer);
+      clearInterval(beatTimer);
       for (const ws of wss.clients) ws.terminate();
       await new Promise((resolve) => wss.close(resolve));
       await new Promise((resolve) => http.close(resolve));

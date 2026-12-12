@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { changeTempo, tempoAt } from "./beat.mjs";
+import { beatMs, changeTempo, tempoAt } from "./beat.mjs";
 import { cueTime } from "./schedule.mjs";
 
 /** Duration used for cues that run until replaced (JSON has no Infinity). */
@@ -45,13 +45,19 @@ export function createRoom({
   bpb = 4,
   lead = 1_500,
   beatColor = "#7CF5C4",
+  offBeatColor = "#2E8F6E",
+  flashMs = 150,
   newId = randomUUID,
 } = {}) {
   if (typeof roomNow !== "function") throw new TypeError("roomNow is required");
 
   const startAt = roomNow() + lead;
   const segments = [{ bpm, b0: startAt, bpb }];
-  const cues = [{ id: "beat-1", at: startAt, fx: "heartbeat", dur: OPEN_ENDED_MS, p: { color: beatColor } }];
+  // Running cues sent to late joiners. The beat itself is not a running cue:
+  // the frontend paints any running cue as a solid colour, so the beat goes
+  // out as short "beat" flash cues, each sent ahead by at most the lead time.
+  const cues = [];
+  let lastFlashAt = Number.NEGATIVE_INFINITY;
   const connections = new Set();
   const devices = new Map(); // deviceId -> { cid, pixel, area }
   let pixels = 0;
@@ -74,6 +80,30 @@ export function createRoom({
       if (cues[i].at + cues[i].dur < now) cues.splice(i, 1);
     }
     return cues.map((c) => ({ ...c, p: { ...c.p } }));
+  }
+
+  /** The next beat strictly after t, across tempo changes. */
+  function nextBeatAfter(t) {
+    const seg = tempoAt(segments, t);
+    let next = t < seg.b0 ? seg.b0 : seg.b0 + (Math.floor((t - seg.b0) / beatMs(seg) + 1e-9) + 1) * beatMs(seg);
+    for (const s of segments) if (s.b0 > t && s.b0 < next) next = s.b0;
+    return next;
+  }
+
+  function scheduleBeats() {
+    const now = roomNow();
+    const horizon = now + lead;
+    for (let at = nextBeatAfter(lastFlashAt); at < horizon; at = nextBeatAfter(at)) {
+      lastFlashAt = at;
+      if (at < now) continue;
+      const seg = tempoAt(segments, at);
+      const n = Math.round((at - seg.b0) / beatMs(seg));
+      const everyOther = beatMs(seg) < 1_000 / MAX_FLASH_HZ - 1e-6;
+      if (everyOther && n % 2 !== 0) continue;
+      if (cues.some((c) => c.at <= at && at < c.at + c.dur)) continue;
+      const color = n % seg.bpb === 0 ? beatColor : offBeatColor;
+      broadcast({ t: "cue", id: `beat-${Math.round(at)}`, at, fx: "beat", dur: flashMs, p: { color } });
+    }
   }
 
   function tempo() {
@@ -202,6 +232,7 @@ export function createRoom({
         send(conn, { t: "error", error: error instanceof Error ? error.message : "Invalid message." });
       }
     },
+    scheduleBeats,
     heartbeat() {
       broadcast({ t: "heartbeat", roomTime: roomNow() });
     },
