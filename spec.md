@@ -8,7 +8,7 @@ Decisions made on 2026-12-12. Background and measurements: [site-analysis.md](si
 - **Find your spot:** the phone uses its location to work out which area of the crowd the fan is in. If it can't, the fan taps their spot on a map the organizer drew, or skips and still joins in.
 - **One light, many phones:** every phone shares the same clock, so phones near each other flash together. Further back, the light follows the sound like a wave from the stage.
 - **The music runs the show:** a laptop at the sound desk listens to the band or DJ, finds the beat and recognises the build-ups and drops. The show picks its colours and effects on its own to match: warm and bright for an upbeat song, cool and soft for a slow one.
-- **The crowd unlocks showpieces:** on a schedule the organizer sets, fans vote between two showpieces that AI picks from Fireworks, Ocean and Lighters to suit the song playing. These are big effects the crowd only sees because they chose them. The winner takes over the room at the next breakdown, then the music takes back over. One vote per phone.
+- **The crowd unlocks showpieces:** on a schedule the organizer sets, fans vote between two showpieces that AI picks from Fireworks, Ocean and Lighters to suit the song playing. These are big effects the crowd only sees because they chose them. The winner takes over the room at the next breakdown, then the music takes back over. One vote per phone, which fans can change until 10 seconds before the showpiece plays.
 - **Never left in the dark:** a fan who joins late or reloads drops straight back into the effect that's running, with their area and vote remembered. If a connection drops, the phone eases into a calm glow until it's back.
 - **Safe by design:** flashing is gentle enough for photosensitive viewers, and a calm mode shows soft fades only.
 
@@ -87,21 +87,22 @@ Phones never flash when a message arrives. They flash at a time on a shared cloc
 - **Which ones are offered:** each vote offers two of the three showpieces, Fireworks, Ocean and Lighters. Spiral and Giant heart were cut; Giant heart may come back later for small venues with precise areas.
 - **The AI's job:** this is the AI in Foxlight. An AI model listens to the song (see below) and picks the two showpieces that suit it best. For example, Lighters and Ocean for a slow song, and Fireworks and Ocean for a high-energy one. It also sets their colours, speed and intensity to match the song. Which model does the listening is being researched separately.
 - **Listening first:** when the organizer's timer fires, the vote doesn't open straight away. The beat laptop first listens to the music for about 10 seconds and the AI judges its mood. The show director then offers the two showpieces the AI picked and opens the vote. Fans see nothing different during those seconds; the everyday show keeps running.
-- **Timing:** a vote opens on a fixed timer the organizer sets before the show (how often it opens and how long it stays open), after the listening window above. While it is open, each area glows softly in the colour of the showpiece it is leaning toward.
-- **When it plays:** after the vote closes, the winning showpiece plays from the next breakdown the laptop detects, for one stretch of the song (about one phrase). Then the music takes back over. If no breakdown arrives within a wait the organizer sets, it starts on the next bar line instead.
+- **Timing:** a vote opens on a fixed timer the organizer sets before the show (how often it opens), after the listening window above. It stays open until 10 seconds before the showpiece plays. While it is open, each area glows softly in the colour of the showpiece it is leaning toward.
+- **When it plays:** the winning showpiece plays from the next breakdown, for one stretch of the song (about one phrase). Then the music takes back over. To lock votes 10 seconds early, the show director predicts that breakdown: breakdowns start on phrase boundaries (every 8 or 16 bars), and the AI listening to the song estimates which boundary is next. If it can't predict one within the organizer's maximum wait, the showpiece plays on the phrase boundary at the end of that wait.
+- **Locking the vote:** fans can change their vote as often as they like until 10 seconds before the showpiece plays. From then on the vote is final, the result is counted, and every phone gets the showpiece ahead of time so it starts in sync.
 - The operator keeps only safety and override controls: blackout, calm mode and tap tempo. What the operator screen shows is still open.
 
 ## 7. Reloads and voting
 
 - **Reload or reconnect:** the phone keeps its area and its vote. The server issues a random device id on the first visit, the phone stores it locally, and `hello` sends it back. A reload therefore brings back the same area and the vote already cast, with no new questions. The **Change** button still lets the fan change their area.
-- **One vote per phone, no logins:** each device id can cast one vote per poll, and the vote is final once sent. This replaces the build spec's "revote, last wins" rule.
+- **One vote per phone, no logins:** each device id has one vote per poll. Voting again replaces the earlier vote until the vote locks, 10 seconds before the showpiece plays; after that, votes are final.
   - Limit: without logins this is best effort. Someone who clears the browser's storage or opens a private tab gets a new device id. Blocking by IP is not used, because many phones on mobile data or on the venue Wi-Fi share one address. That is acceptable for the demo.
 
 ## 8. Organizer area editor
 
 - Hackstage gets the organizer's area editor: before the show, the organizer draws and names the areas, sets their landmark labels and light delays, and the server sends the layout to phones in `welcome`.
 - For the indoor Hackstage room the default layout is the 3×3 grid, editable in the same editor.
-- The organizer's settings also hold the vote timer: how often a vote opens, how long it stays open, and how long a result may wait for a breakdown.
+- The organizer's settings also hold the vote timer: how often a vote opens, and the longest a result may wait for a breakdown.
 
 ## 9. Lost connection: calm glow
 

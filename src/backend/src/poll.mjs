@@ -1,6 +1,7 @@
 /**
  * Poll API used by the frontend branch (/api/poll/reinitialize, status, vote).
- * Same response shape as its temporary server; votes are final per the spec.
+ * Same response shape as its temporary server. A vote can be changed until
+ * the poll locks (closesAt = locksAt), 10 s before the showpiece plays.
  * The options are placeholders until the showpiece vote (deliverable 4).
  */
 
@@ -20,6 +21,8 @@ export class PollError extends Error {
 }
 
 const validVoter = (v) => typeof v === "string" && v.length >= 8 && v.length <= 128;
+
+export const LOCK_BEFORE_PLAY_MS = 10_000;
 
 export function createPolls({ now, durationMs = 15_000, graceMs = 500 }) {
   let active = null;
@@ -50,6 +53,8 @@ export function createPolls({ now, durationMs = 15_000, graceMs = 500 }) {
       options: poll.options,
       counts: [...poll.counts],
       closesAt: poll.closesAt,
+      locksAt: poll.closesAt,
+      playsAt: poll.closesAt + LOCK_BEFORE_PLAY_MS,
       serverNow: t,
       remainingMs: Math.max(0, poll.closesAt - t),
       status,
@@ -82,11 +87,12 @@ export function createPolls({ now, durationMs = 15_000, graceMs = 500 }) {
         throw new PollError(400, "Poll id, voter id, and option index are required.");
       }
       const poll = current(body.pollId);
-      if (now() > poll.closesAt + graceMs) throw new PollError(409, "Voting has closed.");
+      if (now() > poll.closesAt + graceMs) throw new PollError(409, "Voting has closed; votes are final.");
       if (body.optionIndex < 0 || body.optionIndex >= poll.options.length) {
         throw new PollError(400, "That voting option does not exist.");
       }
-      if (poll.votes.has(body.voterId)) throw new PollError(409, "You have already voted.");
+      const previous = poll.votes.get(body.voterId);
+      if (previous !== undefined) poll.counts[previous] -= 1;
       poll.votes.set(body.voterId, body.optionIndex);
       poll.counts[body.optionIndex] += 1;
       return view(poll, body.voterId);
