@@ -40,7 +40,20 @@ interface RoomCue {
   at: number;
   dur: number;
   fx: string;
-  p: { color?: string };
+  p: { color?: string; colors?: string[] };
+}
+
+interface VenueArea {
+  id: string;
+  name: string;
+  outline: { lat: number; lng: number }[] | null;
+  map: { x: number; y: number };
+}
+
+const calmPreferenceKey = "foxlight-calm-mode";
+
+function initialCalmMode() {
+  return window.localStorage.getItem(calmPreferenceKey) !== "false";
 }
 
 const state = {
@@ -48,7 +61,9 @@ const state = {
   phase: "loading" as ShowPhase,
   column: "Center" as Column,
   row: "Middle" as Row,
-  calm: false,
+  areaId: null as string | null,
+  locationMessage: "Location is optional. Only the matched area is shared; you can choose a spot manually.",
+  calm: initialCalmMode(),
   pixel: 347,
   wakeLock: null as WakeLockSentinel | null,
   poll: null as PollData | null,
@@ -115,6 +130,8 @@ function renderJoin() {
             <span>Choose your spot</span>
             <button class="secondary-button" id="skip-seat" type="button">Skip</button>
           </div>
+          <button class="secondary-button location-button" id="use-location" type="button">Use my location</button>
+          <p class="picker-hint" id="location-status" role="status">${escapeHtml(state.locationMessage)}</p>
           <p class="picker-hint">Tap a square. The mint dot shows your selected spot.</p>
           <div class="seat-map">
             <div class="seat-axis" aria-hidden="true">
@@ -159,8 +176,8 @@ function renderJoin() {
           <div class="notice">
             <span class="notice-icon" aria-hidden="true">i</span>
             ${document.documentElement.dataset.deviceType === "phone" ?
-              `<p> FLASHING LIGHTS WARNING! If you are sensitive to flashing lights, turn on Calm mode or skip this one.</p>` 
-              : `<p>This show uses flashing lights. If you have photosensitive epilepsy or are sensitive to flashing, turn on Calm mode or skip this one.</p>`}
+              `<p>Flashing-light sensitivity warning: Calm mode is on by default and uses gentle fades. Keep it on or skip the show if you are sensitive to flashing.</p>`
+              : `<p>This show may include flashing lights. Calm mode is on by default and uses gentle fades; keep it on or skip the show if you are photosensitive.</p>`}
             
           </div>
 
@@ -178,6 +195,8 @@ function renderJoin() {
     button.addEventListener("click", () => {
       state.column = button.dataset.column as Column;
       state.row = button.dataset.row as Row;
+      state.areaId = null;
+      state.locationMessage = "Using your manually selected spot.";
       renderJoin();
     });
   });
@@ -185,7 +204,13 @@ function renderJoin() {
   document.querySelector("#skip-seat")?.addEventListener("click", () => {
     state.column = "Center";
     state.row = "Middle";
+    state.areaId = null;
+    state.locationMessage = "Using the center spot.";
     renderJoin();
+  });
+
+  document.querySelector("#use-location")?.addEventListener("click", () => {
+    void locateArea();
   });
 
   const calmToggle = document.querySelector<HTMLInputElement>("#calm-toggle");
@@ -194,6 +219,107 @@ function renderJoin() {
   });
 
   document.querySelector("#join-button")?.addEventListener("click", joinShow);
+}
+
+async function locateArea() {
+  const button = document.querySelector<HTMLButtonElement>("#use-location");
+  const status = document.querySelector<HTMLElement>("#location-status");
+  const pickerButtons = document.querySelectorAll<HTMLButtonElement>("#skip-seat, [data-column], #join-button");
+  if (button) button.disabled = true;
+  pickerButtons.forEach((pickerButton) => { pickerButton.disabled = true; });
+  if (status) status.textContent = "Finding your area…";
+  try {
+    const position = await currentPosition();
+    const response = await fetch("/api/venue");
+    const payload: unknown = await response.json();
+    if (!response.ok) {
+      const message = isRecord(payload) && typeof payload.error === "string" ? payload.error : `Venue request failed (${response.status}).`;
+      throw new Error(message);
+    }
+    const areas = readVenueAreas(payload);
+    const area = areas.find((candidate) => candidate.outline
+      && containsLocation(position.coords.latitude, position.coords.longitude, candidate.outline));
+    if (!area) {
+      state.areaId = null;
+      state.locationMessage = "No drawn area contains this location. Choose a spot manually.";
+    } else {
+      state.areaId = area.id;
+      state.column = area.map.x < 1 / 3 ? "Left" : area.map.x > 2 / 3 ? "Right" : "Center";
+      state.row = area.map.y < 1 / 3 ? "Front" : area.map.y > 2 / 3 ? "Back" : "Middle";
+      state.locationMessage = `Matched ${area.name}. Only this area ID will be sent.`;
+    }
+  } catch (error) {
+    state.areaId = null;
+    state.locationMessage = `${error instanceof Error ? error.message : "Location could not be determined."} Choose a spot manually instead.`;
+  } finally {
+    if (status) status.textContent = state.locationMessage;
+    if (button) button.disabled = false;
+    pickerButtons.forEach((pickerButton) => { pickerButton.disabled = false; });
+  }
+}
+
+function currentPosition(): Promise<GeolocationPosition> {
+  if (!navigator.geolocation) return Promise.reject(new Error("Location is unavailable in this browser."));
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, (error) => {
+      const message = error.code === error.PERMISSION_DENIED ? "Location permission was denied."
+        : error.code === error.POSITION_UNAVAILABLE ? "Your location is unavailable."
+          : "Location lookup timed out.";
+      reject(new Error(message));
+    }, { enableHighAccuracy: false, maximumAge: 30_000, timeout: 10_000 });
+  });
+}
+
+function readVenueAreas(value: unknown): VenueArea[] {
+  if (!isRecord(value) || !Array.isArray(value.areas)) throw new Error("The venue API returned invalid areas.");
+  const areas: VenueArea[] = [];
+  for (const area of value.areas) {
+    if (!isRecord(area) || typeof area.id !== "string" || typeof area.name !== "string"
+      || !isRecord(area.map) || typeof area.map.x !== "number" || !Number.isFinite(area.map.x)
+      || typeof area.map.y !== "number" || !Number.isFinite(area.map.y)) {
+      throw new Error("The venue API returned an invalid area.");
+    }
+    let outline: VenueArea["outline"] = null;
+    if (area.outline !== null) {
+      if (!Array.isArray(area.outline) || area.outline.length < 3) {
+        throw new Error(`Area ${area.name} has an invalid outline.`);
+      }
+      const points: { lat: number; lng: number }[] = [];
+      for (const point of area.outline) {
+        if (!isVenuePoint(point)) throw new Error(`Area ${area.name} has an invalid outline.`);
+        points.push({ lat: point.lat, lng: point.lng });
+      }
+      outline = points;
+    }
+    areas.push({ id: area.id, name: area.name, outline, map: { x: area.map.x, y: area.map.y } });
+  }
+  if (areas.length === 0 || !areas.some((area) => area.outline)) {
+    throw new Error("No mapped area outlines are configured.");
+  }
+  return areas;
+}
+
+function containsLocation(lat: number, lng: number, outline: { lat: number; lng: number }[]) {
+  let inside = false;
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i, i += 1) {
+    const current = outline[i];
+    const previous = outline[j];
+    const cross = (lng - current.lng) * (previous.lat - current.lat)
+      - (lat - current.lat) * (previous.lng - current.lng);
+    if (Math.abs(cross) < 1e-10
+      && lng >= Math.min(current.lng, previous.lng) && lng <= Math.max(current.lng, previous.lng)
+      && lat >= Math.min(current.lat, previous.lat) && lat <= Math.max(current.lat, previous.lat)) return true;
+    const crosses = (current.lat > lat) !== (previous.lat > lat)
+      && lng < ((previous.lng - current.lng) * (lat - current.lat)) / (previous.lat - current.lat) + current.lng;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+function isVenuePoint(value: unknown): value is { lat: number; lng: number } {
+  return isRecord(value)
+    && typeof value.lat === "number" && Number.isFinite(value.lat) && Math.abs(value.lat) <= 90
+    && typeof value.lng === "number" && Number.isFinite(value.lng) && Math.abs(value.lng) <= 180;
 }
 
 async function requestWakeLock() {
@@ -362,6 +488,7 @@ function scheduleReadyTransition() {
 
 function setCalmMode(enabled: boolean) {
   state.calm = enabled;
+  window.localStorage.setItem(calmPreferenceKey, String(enabled));
   document.querySelectorAll<HTMLInputElement>("#calm-toggle, #menu-calm").forEach((input) => {
     input.checked = enabled;
   });
@@ -378,7 +505,7 @@ async function changeSpot(column: Column, row: Row) {
   const menuButton = document.querySelector<HTMLButtonElement>("#menu-button");
   if (menu) menu.hidden = true;
   menuButton?.setAttribute("aria-expanded", "false");
-  if (state.column === column && state.row === row) {
+  if (state.column === column && state.row === row && !state.areaId) {
     updateMenuSeatSelection();
     if (state.screen === "ready") scheduleReadyTransition();
     return;
@@ -386,6 +513,8 @@ async function changeSpot(column: Column, row: Row) {
 
   state.column = column;
   state.row = row;
+  state.areaId = null;
+  state.locationMessage = "Using your manually selected spot.";
   const previousSocket = state.roomSocket;
   state.clockSync?.close();
   state.clockSync = null;
@@ -478,6 +607,7 @@ async function connectToRoom() {
       c: state.column === "Left" ? "L" : state.column === "Right" ? "R" : "C",
       r: state.row === "Front" ? "F" : state.row === "Back" ? "B" : "M",
     },
+    ...(state.areaId ? { areaId: state.areaId } : {}),
     calm: state.calm,
   }));
 
@@ -532,6 +662,7 @@ function onRoomClose(socket: WebSocket) {
   if (socket.readyState === WebSocket.CLOSED) {
     state.roomSocket = null;
     if (state.screen !== "join") {
+      setCalmMode(true);
       state.error = "Connection lost. Reconnecting…";
       updateReadyConnection(false);
       updatePollUI();
@@ -568,7 +699,10 @@ function isRoomCue(value: unknown): value is RoomCue {
     && typeof value.at === "number"
     && typeof value.dur === "number"
     && typeof value.fx === "string"
-    && isRecord(value.p);
+    && isRecord(value.p)
+    && (value.p.colors === undefined
+      || (Array.isArray(value.p.colors) && value.p.colors.length >= 2 && value.p.colors.length <= 5
+        && value.p.colors.every((color) => typeof color === "string" && /^#[\da-f]{6}$/i.test(color))));
 }
 
 function renderPoll() {
@@ -914,7 +1048,7 @@ function startLightCanvas() {
       phaseTime += delta;
     }
 
-    let color = palette.night;
+    let color: string | CanvasGradient = state.calm ? "#6E5BA8" : palette.night;
     if (state.phase === "strobe") {
       const sequenceLength = state.strobeOrder.length;
       if (state.calm) {
@@ -939,18 +1073,35 @@ function startLightCanvas() {
     }
 
     const roomNow = state.clockSync?.roomNow() ?? performance.now();
-    const activeCues = state.cues.filter((item) => item.at <= roomNow && roomNow < item.at + item.dur);
+    const activeCues = state.roomSocket?.readyState === WebSocket.OPEN
+      ? state.cues.filter((item) => item.at <= roomNow && roomNow < item.at + item.dur)
+      : [];
     const cue = activeCues.find((item) => item.fx === "blackout") ?? activeCues.at(-1);
+    let background = typeof color === "string" ? color : palette.night;
     if (cue) {
-      color = cue.fx === "blackout" ? "#000000" : cue.p.color ?? color;
+      if (cue.fx === "blackout") {
+        color = "#000000";
+        background = color;
+      } else if (cue.fx === "gradient" && ctx && canvas && cue.p.colors && cue.p.colors.length >= 2) {
+        const colors = cue.p.colors;
+        const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+        colors.forEach((stop, index) => {
+          gradient.addColorStop(index / (colors.length - 1), stop);
+        });
+        color = gradient;
+        background = `linear-gradient(135deg, ${colors.join(", ")})`;
+      } else {
+        color = cue.p.color ?? color;
+        background = typeof color === "string" ? color : palette.night;
+      }
     }
 
     ctx!.setTransform(1, 0, 0, 1, 0, 0);
     ctx!.fillStyle = color;
     ctx!.fillRect(0, 0, canvas!.width, canvas!.height);
-    document.documentElement.style.background = color;
-    document.body.style.background = color;
-    app?.style.setProperty("--show-color", color);
+    document.documentElement.style.background = background;
+    document.body.style.background = background;
+    app?.style.setProperty("--show-color", background);
 
     if (state.screen === "show") requestAnimationFrame(frame);
   }

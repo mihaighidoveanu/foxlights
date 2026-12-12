@@ -47,6 +47,7 @@ test("bad area lists are refused whole", () => {
 test("settings hold the vote timer and have safe defaults", () => {
   const v = createVenue();
   assert.deepEqual(v.settings(), DEFAULT_SETTINGS);
+  assert.equal(DEFAULT_SETTINGS.voteEveryMs, 900_000);
   assert.equal(DEFAULT_SETTINGS.listenMs, 10_000);
   const s = v.setSettings({ voteEveryMs: 120_000, maxBreakdownWaitMs: 45_000 });
   assert.equal(s.voteEveryMs, 120_000);

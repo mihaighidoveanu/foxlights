@@ -17,7 +17,7 @@ const REST_SEEN_MS = 30_000;
 const TAP_RESET_MS = 2_000;
 const MIN_TAPS = 4;
 /** Effects the operator can fire. Showpieces and calm come from the show itself. */
-const OPERATOR_EFFECTS = new Set(["solid", "pulse", "strobe", "glow"]);
+const OPERATOR_EFFECTS = new Set(["solid", "gradient", "pulse", "strobe", "glow"]);
 
 /** A request the room refuses (bad input): maps to HTTP 400 or a socket error. */
 export class RoomError extends Error {}
@@ -207,6 +207,14 @@ export function createRoom({
     const areas = checkAreas(msg.areas);
     const dur = Number.isInteger(msg.dur) ? Math.max(500, Math.min(msg.dur, 60_000)) : 6_000;
     const p = { color };
+    if (fx === "gradient") {
+      const colors = msg.p?.colors;
+      if (!Array.isArray(colors) || colors.length < 2 || colors.length > 5
+        || !colors.every((stop) => typeof stop === "string" && COLOR.test(stop))) {
+        throw new RoomError("Gradient cues need 2–5 six-digit hex colors.");
+      }
+      p.colors = [...colors];
+    }
     if (fx === "strobe") p.hz = Math.min(MAX_FLASH_HZ, Number(msg.p?.hz) > 0 ? Number(msg.p.hz) : MAX_FLASH_HZ);
     const cue = { id: `cue-${++cueCount}`, at: cueTime(segments, roomNow(), { lead }), fx, dur, p };
     if (areas) cue.areas = areas;

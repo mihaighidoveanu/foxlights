@@ -217,7 +217,7 @@ paths:
   /api/stage/cues:
     post:
       tags: [Operator]
-      summary: Fire a colour on every phone, on the next bar at least 1.5 s ahead
+      summary: Fire a synchronized color or gradient cue on the next bar
       security: [{ stageKey: [] }]
       requestBody:
         required: true
@@ -227,7 +227,7 @@ paths:
               type: object
               required: [p]
               properties:
-                fx: { enum: [solid, strobe, pulse, glow], default: solid }
+                fx: { enum: [solid, gradient, strobe, pulse, glow], default: solid }
                 areas: { type: array, items: { type: string }, description: Only phones in these areas show it. Omit for the whole crowd }
                 dur: { type: integer, minimum: 500, maximum: 60000, default: 6000 }
                 p:
@@ -235,6 +235,7 @@ paths:
                   required: [color]
                   properties:
                     color: { $ref: "#/components/schemas/Color" }
+                    colors: { type: array, items: { $ref: "#/components/schemas/Color" }, minItems: 2, maxItems: 5, description: Required for gradient cues; color stops from start to end }
                     hz: { type: number, maximum: 2, description: Strobe rate, clamped to 2 }
       responses:
         "201": { description: The scheduled cue, content: { application/json: { schema: { $ref: "#/components/schemas/Cue" } } } }
@@ -397,7 +398,7 @@ components:
     Settings:
       type: object
       properties:
-        voteEveryMs: { type: number, description: How often a vote opens. 0 = only when the organizer starts one; otherwise 30000-3600000 }
+        voteEveryMs: { type: number, default: 900000, description: How often a vote opens. Defaults to 15 minutes; 0 = only when the organizer starts one; otherwise 30000-3600000 }
         listenMs: { type: number, minimum: 0, maximum: 30000, description: How long the beat laptop listens before the vote opens (default 10000) }
         voteOpenMinMs: { type: number, minimum: 0, maximum: 300000, description: Shortest time a vote stays open (default 20000) }
         maxBreakdownWaitMs: { type: number, minimum: 10000, maximum: 600000, description: Longest wait from the timer for a breakdown; then the showpiece plays on the next phrase line (default 60000) }
@@ -422,7 +423,8 @@ components:
         fx:
           type: string
           description: |
-            beat = one 150 ms beat flash; solid = colour; strobe = colour flashing at p.hz (at most 2);
+            beat = one 150 ms beat flash; solid = colour; gradient = linear gradient with 2–5 p.colors;
+            strobe = colour flashing at p.hz (at most 2);
             pulse = colour pulsing on the beat; glow = soft colour (vote leaning, per area);
             calm = slow soft fade in p.color (calm mode, or the beat laptop went quiet);
             fireworks, ocean, lighters = showpieces, with p.speed and p.intensity;
@@ -431,6 +433,7 @@ components:
           type: object
           properties:
             color: { $ref: "#/components/schemas/Color" }
+            colors: { type: array, items: { $ref: "#/components/schemas/Color" }, minItems: 2, maxItems: 5 }
             hz: { type: number }
             speed: { type: number, minimum: 0, maximum: 1 }
             intensity: { type: number, minimum: 0, maximum: 1 }

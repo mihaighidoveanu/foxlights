@@ -6,7 +6,7 @@
 export class VenueError extends Error {}
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  voteEveryMs: 0,             // how often a vote opens; 0 = only when the organizer starts one
+  voteEveryMs: 900_000,       // open a vote every 15 minutes by default
   listenMs: 10_000,           // the beat laptop listens this long before the vote opens
   voteOpenMinMs: 20_000,      // a vote stays open at least this long
   maxBreakdownWaitMs: 60_000, // longest wait from the timer for a breakdown

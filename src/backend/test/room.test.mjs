@@ -194,6 +194,23 @@ test("operator cue lands on the first bar line at least 1500 ms ahead and reache
   }
 });
 
+test("operator gradient cues validate and preserve their color stops", () => {
+  const clock = fakeClock();
+  const room = createRoom({ roomNow: clock.now });
+  const fan = fakeConn();
+  join(room, fan);
+  const stage = fakeConn("stage");
+  room.addConnection(stage);
+  const colors = ["#FF806E", "#7CF5C4", "#FFE66D"];
+
+  room.handleMessage(stage, { t: "cue.fire", fx: "gradient", dur: 6_000, p: { color: colors[0], colors } });
+  assert.deepEqual(fan.last("cue").p.colors, colors);
+  assert.throws(
+    () => room.fireCue({ fx: "gradient", p: { color: colors[0], colors: ["red"] } }),
+    /Gradient cues need 2–5 six-digit hex colors/,
+  );
+});
+
 test("blackout reaches every phone immediately", () => {
   const clock = fakeClock(2_000);
   const room = createRoom({ roomNow: clock.now });

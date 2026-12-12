@@ -7,7 +7,7 @@ This is the contract between the fan and operator pages (frontend) and the serve
 | Need | REST call |
 |---|---|
 | Sync the clock | `GET /api/time?t0=…` |
-| The organizer's areas | `GET /api/venue`: names, landmarks, outlines to match the phone's location, light delays |
+| The organizer's areas | `GET /api/venue`: names, landmarks, outlines for opt-in phone-side location matching, light delays |
 | Join or rejoin | `POST /api/fans` with an `areaId` (or the 3×3 `zone`, or nothing to skip) |
 | Change area | `PUT /api/fans/{deviceId}/area` |
 | What to show next | `GET /api/show` every second: beat grid, cues, and the beat flashes for the next 2.5 s |
@@ -16,6 +16,8 @@ This is the contract between the fan and operator pages (frontend) and the serve
 | Organizer | `PUT /api/organizer/venue` (area editor), `GET`/`PUT /api/organizer/settings` (vote timer), `POST /api/organizer/votes` (start a vote now), with an `X-Organizer-Key` header |
 
 **The beat laptop is not part of this API.** It hears the song through a cable from the mixer, and its analysis feeds the show inside the backend: tempo, mood, song sections, the AI's two showpiece picks, and the predicted breakdown. Phones only ever see the results, as tempo, cues and vote options. So the AI model can be chosen and swapped without touching the frontend. See [backend-plan.md](backend-plan.md).
+
+The fan page requests location only after the user taps **Use my location**. It matches coordinates against venue outlines in the browser and sends only the resulting area ID; denied, unavailable, or unmatched locations fall back to the manual zone picker.
 
 **REST and timing.** Phones flash on time even with REST, because everything is sent ahead: the beat grid and beat flashes cover the next 2.5 s, and operator cues start at least 1.5 s ahead. Polling has two costs:
 - A blackout reaches a phone up to one poll later, about 1 s, instead of at once.
@@ -71,7 +73,7 @@ A ping with a non-integer `id` or a non-numeric `t0` gets no pong.
 | Message | Fields | When |
 |---|---|---|
 | `welcome` | `cid`, `pixel`, `x`, `y`, `roomTime`, `tempo`, `cues`, `poll: null`, `cfg: { pingMs, maxFlashHz, leadMs }`, `seq`; added fields: `deviceId`, `area` (an area id, or `null`), `delayMs` (the area's light delay, to add to every cue time), `tempos` | Reply to `hello`, within 3.5 s |
-| `cue` | `id`, `at`, `fx`, `dur`, `p: { color?, hz?, speed?, intensity? }`, optional `areas`, `seq` | Ahead of time: show `p.color` from `at` until `at + dur`. A cue with the same `id` replaces the earlier one. Area cues reach only phones in those areas |
+| `cue` | `id`, `at`, `fx`, `dur`, `p: { color?, colors?, hz?, speed?, intensity? }`, optional `areas`, `seq` | Ahead of time: show `p.color` from `at` until `at + dur`; gradients use 2–5 colors in `p.colors`. A cue with the same `id` replaces the earlier one. Area cues reach only phones in those areas |
 | `tempo` | `bpm`, `b0`, `bpb`, `seq` | When the tempo changes. The new grid starts at `b0`, a future bar line; beats before `b0` keep the old grid |
 | `heartbeat` | `roomTime`, `seq` | Every 15 s, to keep the connection alive |
 | `error` | `error: string` | When a message is rejected |
@@ -82,6 +84,7 @@ A ping with a non-integer `id` or a non-numeric `t0` gets no pong.
 |---|---|
 | `beat` | One beat flash, 150 ms long. The server sends one per beat, about 1.5 s ahead. First beat of the bar: `#7CF5C4`; other beats: `#2E8F6E`. Above 120 BPM only every other beat flashes, so a screen never flashes more than twice a second. Beat cues are not repeated in `welcome.cues` |
 | `solid` | Operator colour for `dur` ms, starting on the next bar line at least 1.5 s ahead. No beat flashes are sent while it shows |
+| `gradient` | Static full-screen linear gradient from 2–5 validated `p.colors`, starting on the next bar line |
 | `strobe` | Like `solid`, plus `p.hz`, which is never above 2 |
 | `glow` | Soft colour, usually for one area: while a vote is open, each area glows in the colour of the option it leans toward. The beat keeps flashing over it |
 | `calm` | Slow soft fade in `p.color`, starting at once. From the operator's calm mode, or when the beat laptop goes quiet. Ended by the same cue `id` with a `dur` that ends now |
@@ -97,7 +100,7 @@ The current frontend paints the latest running cue, with blackout first. That is
 | Direction | Message | Fields | Effect |
 |---|---|---|---|
 | stage → server | `room.state` | none | Asks for the current state |
-| stage → server | `cue.fire` | `fx: "solid"｜"strobe"`, `dur` (500–60000 ms), `p: { color: "#RRGGBB", hz? }` | Broadcasts a `cue` on the next bar |
+| stage → server | `cue.fire` | `fx: "solid"｜"gradient"｜"pulse"｜"strobe"｜"glow"`, `dur` (500–60000 ms), `p: { color: "#RRGGBB", colors?: ["#RRGGBB", ...], hz? }` | Broadcasts a `cue` on the next bar |
 | stage → server | `tempo.set` | `bpm` (clamped to 60–200) | Broadcasts a `tempo` for the next bar at least 1.5 s ahead |
 | stage → server | `blackout` | none | Broadcasts a `blackout` cue at once |
 | stage → server | `calm.set` | `on: boolean` | Calm mode on or off |
@@ -136,6 +139,7 @@ All three endpoints return a **poll view**:
 ## Showpiece votes
 
 - **When:** on the organizer's timer (`voteEveryMs`), or when the organizer starts one. The beat laptop first listens for `listenMs` (10 s); fans see nothing different meanwhile.
+- **Default timer:** one poll every 15 minutes (`voteEveryMs: 900000`).
 - **Options:** two showpieces out of Fireworks, Ocean and Lighters, picked by the AI to suit the song. Each option has `id`, `label`, `color`, `speed` and `intensity`; `strobeOrder` stays for the current frontend. Without AI picks, the mood decides: Lighters and Ocean for calm songs, Fireworks and Ocean for loud ones.
 - **Timing:** the winner plays at `playsAt`: the breakdown the laptop predicts, or the phrase line at the end of `maxBreakdownWaitMs`. Votes can change until `locksAt`, 10 s before. Then every phone gets the showpiece cue ahead of time.
 - **Between votes:** `reinitialize` answers 404 "No vote right now.". **This is the one change the current frontend notices:** it shows that text as an error until it treats 404 as "no vote now, ask again later".

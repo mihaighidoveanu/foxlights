@@ -10,15 +10,22 @@ bash initDocker.sh
 
 Open `http://localhost:8080`; the master view is at `/stage`. The local stage
 key defaults to `local-demo-key`. Set `STAGE_KEY` in the environment before
-starting Compose to override it. The script also accepts `build`, `down`, or
-`logs`.
+starting Compose to override it. Set `ORGANIZER_KEY` to choose a poll-control
+key; if unset, the backend prints a generated key at startup. The script also
+accepts `build`, `down`, or `logs`.
 
 The stage shows a QR code for the fan page, live client positions, and controls
-for synchronized solid-color cues, tempo, and blackout. The WebSocket room and
-poll API keep state in memory and reset when the backend restarts.
+for synchronized solid/gradient cues, tempo, calm mode, polls, and blackout.
+Cue and tempo settings apply as they change. Starting a poll requires the
+`ORGANIZER_KEY` printed at backend startup (or set in the environment). Polls
+open automatically every 15 minutes by default. Room state resets when the
+backend restarts.
 
 HTTPS must be provided by a reverse proxy or hosting platform for browser APIs
 such as Screen Wake Lock and for the public event.
+On the fan page, location-based area matching is optional and requires drawn
+venue outlines; otherwise people can pick a spot manually. Only the matched
+area ID is sent to the server.
 
 ## Run with npm
 

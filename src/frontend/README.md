@@ -12,13 +12,18 @@ Open `http://localhost:8080` for the fan page and `http://localhost:8080/stage`
 for the master view. The default local stage key is `local-demo-key`; set
 `STAGE_KEY` before starting Compose to override it.
 
-The master view provides a QR code, connected-client grid, synchronized solid
-cue, tempo, and blackout controls. Room state is in memory and resets when the
-backend restarts.
+The master view provides one QR code, a live connected-client grid, automatically
+applied cue and tempo controls, custom two-color gradients, calm mode, crowd poll
+launch, and blackout. Starting a poll requires the server's `ORGANIZER_KEY`;
+otherwise polls open automatically every 15 minutes. Room state is in memory and
+resets when the backend restarts.
 
 After joining, the fan page initializes the active poll and shows its vote
 options. Votes can be changed before the poll closes; after the result strobe,
 the next poll starts automatically.
+Fans may opt in to browser location matching when venue outlines are configured;
+only the matching area ID is sent. Without a match or permission, the manual
+spot picker remains available.
 
 ## Run with npm
 

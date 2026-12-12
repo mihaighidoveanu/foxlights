@@ -163,6 +163,18 @@ p {
   transform: scale(0.97);
 }
 
+.location-button {
+  width: 100%;
+  margin: 8px 0;
+}
+
+.location-button:disabled,
+#skip-seat:disabled,
+.seat:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
 .picker-hint {
   margin: 0 0 16px;
   color: var(--color-muted);
@@ -1209,6 +1221,7 @@ p {
 }
 
 .stage-controls input:not([type="color"]),
+.stage-controls select,
 .stage-auth-card input {
   min-height: 42px;
   border: 1px solid rgba(245, 240, 255, 0.18);
@@ -1235,6 +1248,42 @@ p {
   background: #7cf5c4;
   color: #1e1b2e;
   font-weight: 850;
+}
+
+.stage-controls button:disabled,
+.stage-controls input:disabled,
+.stage-controls select:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.stage-controls .cue-preview {
+  min-height: 28px;
+  border: 1px solid rgba(245, 240, 255, 0.2);
+  border-radius: 8px;
+}
+
+.stage-controls [hidden] {
+  display: none;
+}
+
+.stage-controls .control-status,
+.poll-controls > p {
+  margin: 0;
+  color: #b8aecf;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.stage-controls .poll-controls {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid rgba(245, 240, 255, 0.14);
+  padding-top: 14px;
+}
+
+.poll-controls h3 {
+  margin: 0;
 }
 
 .stage-controls .blackout-button {
@@ -1346,11 +1395,20 @@ p {
     grid-column: 1 / -1;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
   }
 
   .stage-controls h2,
+  .stage-controls .poll-controls,
   .stage-controls .blackout-button {
     grid-column: 1 / -1;
+  }
+
+  .stage-controls label,
+  .stage-controls .cue-preview,
+  .stage-controls .control-status,
+  .stage-controls > button {
+    min-width: 0;
   }
 }
 
