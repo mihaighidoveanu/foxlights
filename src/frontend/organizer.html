@@ -1,0 +1,787 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>FoxLights - Organizer</title>
+<style>
+  /* the stage screen's look (src/style.css, .stage-*), kept here so the fan app's own styles stay out */
+  :root {
+    --night: #1e1b2e; --card: rgba(58, 47, 91, 0.74); --card-line: rgba(245, 240, 255, 0.11); --inset: #1e1b2e;
+    --text: #f5f0ff; --dim: #b8aecf; --mint: #7cf5c4; --red: #e84855; --line: rgba(245, 240, 255, 0.14);
+    --beat: #f7b389; --heard: #8ec5ff; --good: #7cf5c4; --bad: #ff8f9c; --warn: #ffd27a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    color: var(--text); font: 15px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: radial-gradient(circle at 5% 0%, rgba(111, 211, 255, 0.1), transparent 30rem), var(--night);
+    min-height: 100dvh;
+  }
+  button, input, select { font: inherit; }
+  button { cursor: pointer; }
+  h2 { margin: 0; font-size: 20px; }
+  .screen { padding: 24px; }
+  .header { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; max-width: 1440px; margin: 0 auto 20px; }
+  .eyebrow { margin: 0 0 4px; color: var(--mint); font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+  .header h1 { margin: 0; font-size: clamp(26px, 4vw, 42px); }
+  .status { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--dim); }
+  .led { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #555; margin-right: 6px; }
+  .led.ok { background: var(--good); } .led.warn { background: var(--warn); } .led.bad { background: var(--bad); }
+
+  .layout { display: grid; grid-template-columns: minmax(240px, 300px) minmax(300px, 1fr) minmax(220px, 280px); gap: 16px; max-width: 1440px; margin: 0 auto; align-items: start; }
+  .card { border: 1px solid var(--card-line); border-radius: 20px; padding: 18px; background: var(--card); box-shadow: 0 18px 48px rgba(12, 9, 28, 0.2); min-width: 0; }
+  .muted, .note { color: var(--dim); font-size: 13px; }
+  .note { margin: 6px 0 0; }
+
+  /* left: one fan's phone, then the join QR */
+  .phone-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; }
+  .phone-card h2 { align-self: flex-start; }
+  .phone { width: 180px; height: 340px; border-radius: 32px; border: 7px solid #0c0b10; background: #000; position: relative; overflow: hidden; box-shadow: 0 10px 40px #0008; }
+  #screen { position: absolute; inset: 0; }
+  .phone .notch { position: absolute; top: 8px; left: 50%; width: 58px; height: 15px; margin-left: -29px; background: #0c0b10; border-radius: 10px; }
+  .phone .cap { position: absolute; left: 0; right: 0; bottom: 16px; text-align: center; color: #fff; font-size: 12px; text-shadow: 0 1px 4px #000c; padding: 0 8px; }
+  .phone .pollui { position: absolute; left: 12px; right: 12px; top: 50px; display: none; background: #000a; border-radius: 14px; padding: 10px; color: #fff; font-size: 12px; text-align: left; }
+  .phone .pollui.on { display: block; }
+  .phone .pollui .q { font-weight: 600; margin-bottom: 6px; text-align: center; }
+  .phone .pollui .po { border: 1px solid #fff5; border-radius: 10px; padding: 6px 8px; margin: 5px 0; position: relative; overflow: hidden; }
+  .phone .pollui .po i { position: absolute; left: 0; top: 0; bottom: 0; background: #ffffff30; transition: width .25s linear; }
+  .phone .pollui .po span { position: relative; }
+  .picker { display: grid; grid-template-columns: 38px 1fr 38px; gap: 6px; width: 100%; }
+  .picker select, .picker button { min-height: 38px; border: 1px solid rgba(245, 240, 255, 0.18); border-radius: 10px; background: var(--inset); color: var(--text); padding: 0 8px; min-width: 0; }
+  .picker button:disabled, .picker select:disabled { opacity: .5; cursor: not-allowed; }
+  .join { width: 100%; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 4px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .join canvas { width: min(100%, 200px); height: auto; border-radius: 12px; background: #fff; }
+  .join p { margin: 0; font-weight: 800; }
+  .join a { overflow-wrap: anywhere; color: var(--mint); font-size: 12px; }
+  .join .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+
+  .btn { min-height: 44px; border: 0; border-radius: 10px; padding: 0 12px; background: var(--mint); color: var(--night); font-weight: 850; }
+  .btn.secondary { min-height: 38px; border: 1px solid rgba(245, 240, 255, 0.24); background: rgba(30, 27, 46, 0.56); color: var(--text); font-weight: 700; }
+  .btn.secondary:hover:not(:disabled) { border-color: #ffe66d; background: rgba(255, 230, 109, 0.1); }
+  .btn:disabled { cursor: not-allowed; opacity: .55; }
+  .btn.blackout { min-height: 58px; background: var(--red); color: #fff; font-size: 18px; letter-spacing: .04em; }
+  .btn.blackout.on { background: #000; outline: 2px solid var(--red); }
+
+  /* centre: the live crowd */
+  .crowd-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+  .count { color: var(--dim); font-size: 13px; }
+  .count b { color: var(--mint); font-size: 22px; font-weight: 900; margin-right: 4px; font-variant-numeric: tabular-nums; }
+  #crowd { display: block; width: 100%; height: min(58vh, 570px); min-height: 280px; border-radius: 14px; background: var(--inset); cursor: pointer; }
+  .crowd-stats { display: flex; gap: 22px; flex-wrap: wrap; font-size: 13px; color: var(--dim); margin-top: 12px; }
+  .crowd-stats b { color: var(--text); }
+  .warnbox { display: none; border: 1px solid #6b5a2a; background: #2b2617; color: #ffe2a3; border-radius: 12px; padding: 8px 12px; font-size: 13px; margin-bottom: 10px; }
+  .warnbox.on { display: block; }
+  .warnbox.bad { border-color: #7a3540; background: #2e171c; color: #ffc2ca; }
+  .warnbox button { margin-left: 8px; min-height: 30px; }
+
+  /* right: controls */
+  .controls { display: flex; flex-direction: column; gap: 12px; }
+  .controls .status-line { margin: 0; color: var(--dim); font-size: 12px; line-height: 1.45; }
+  .poll { display: none; border-top: 1px solid var(--line); padding-top: 12px; }
+  .poll.on { display: block; }
+  .poll-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--dim); margin-bottom: 6px; gap: 8px; }
+  .poll-head b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .opt { margin: 8px 0; }
+  .opt .lbl { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px; gap: 6px; }
+  .opt .lbl span:last-child { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 12px; }
+  .opt .bar { height: 14px; background: var(--inset); border-radius: 8px; overflow: hidden; }
+  .opt .bar div { height: 100%; width: 0; border-radius: 8px; transition: width .25s linear; }
+  .opt.lead .lbl span:first-child { font-weight: 800; }
+  .timer { height: 4px; background: var(--inset); border-radius: 3px; overflow: hidden; margin-top: 10px; } .timer div { height: 100%; background: var(--mint); width: 0; }
+  .result { font-size: 14px; }
+  .result:empty { display: none; }
+
+  /* the vote options dialog */
+  dialog { border: 1px solid var(--card-line); border-radius: 20px; background: #2b2440; color: var(--text); padding: 22px; width: min(92vw, 460px); }
+  dialog::backdrop { background: #0009; }
+  dialog h2 { margin-bottom: 4px; }
+  dialog h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 18px 0 8px; }
+  dialog label { display: grid; gap: 6px; font-size: 13px; font-weight: 750; color: #dcd4ef; margin-bottom: 12px; }
+  dialog select { min-height: 42px; border: 1px solid rgba(245, 240, 255, 0.18); border-radius: 10px; padding: 0 10px; background: var(--inset); color: var(--text); }
+  dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+  .next-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .next-pair div { border: 1px solid var(--line); border-radius: 14px; padding: 10px; text-align: center; font-weight: 800; }
+  .next-pair div span { display: block; font-size: 28px; }
+
+  /* below: what the beat laptop's AI hears */
+  .ai-title { max-width: 1440px; margin: 28px auto 12px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .ai { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 1440px; margin: 0 auto; align-items: start; }
+  .ai h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 2px; font-weight: 700; }
+  .ai .what { color: var(--dim); font-size: 13px; margin: 0 0 12px; }
+  .big { font-size: 40px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+  .big small { font-size: 15px; font-weight: 500; color: var(--dim); margin-left: 6px; }
+  .stats { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 10px; }
+  .stat .label { color: var(--dim); font-size: 12px; }
+  .stat .val { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .dots { display: flex; gap: 7px; padding-top: 6px; }
+  .dot { width: 24px; height: 24px; border-radius: 50%; background: var(--inset); display: grid; place-items: center; font-size: 12px; color: var(--dim); }
+  .dot.on { background: var(--beat); color: var(--night); } .dot.one.on { background: #ff8a8a; }
+  #lane { width: 100%; height: 140px; display: block; }
+  .key { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--dim); margin-top: 6px; }
+  .key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .mood-word { font-size: 24px; font-weight: 700; min-height: 34px; }
+  .swatches { display: flex; gap: 8px; margin: 10px 0; }
+  .sw { flex: 1; height: 54px; border-radius: 12px; background: var(--inset); position: relative; transition: background .4s; }
+  .sw span { position: absolute; bottom: 4px; left: 8px; font-size: 11px; color: #000a; font-family: ui-monospace, monospace; }
+  .meter { margin: 7px 0; }
+  .meter .bar { height: 9px; border-radius: 6px; background: var(--inset); overflow: hidden; margin-top: 3px; }
+  .meter .bar div { height: 100%; width: 0; border-radius: 6px; transition: width .5s; }
+  .meter .ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); }
+  .sub { font-size: 12px; color: var(--dim); margin: 12px 0 4px; text-transform: uppercase; letter-spacing: .06em; }
+  .feel { display: grid; grid-template-columns: 58px 1fr 34px; gap: 8px; align-items: center; font-size: 12px; margin: 3px 0; }
+  .feel .bar { height: 8px; background: var(--inset); border-radius: 5px; overflow: hidden; }
+  .feel .bar div { height: 100%; background: var(--heard); width: 0; transition: width .5s; }
+  .feel .n { color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  .pick { border: 1px solid var(--line); border-radius: 14px; padding: 10px 6px; text-align: center; opacity: .35; transition: opacity .3s, border-color .3s; position: relative; }
+  .pick .ico { font-size: 30px; } .pick .nm { font-weight: 700; margin-top: 2px; font-size: 14px; }
+  .pick .rank { position: absolute; top: 5px; right: 8px; font-size: 10px; color: var(--dim); }
+  .pick.on { opacity: 1; } .pick.first { border-color: var(--mint); } .pick.second { border-color: #6b6488; }
+  .reason { font-size: 15px; min-height: 22px; }
+  #log { font-size: 13px; max-height: 260px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+  #log li { padding: 4px 0; border-bottom: 1px solid var(--line); display: flex; gap: 10px; }
+  #log b { font-weight: 700; min-width: 80px; } #log .t { color: var(--dim); font-variant-numeric: tabular-nums; min-width: 36px; }
+  .b-beat { color: var(--beat); } .b-mood { color: var(--heard); } .b-show { color: var(--mint); } .b-warn { color: var(--warn); }
+
+  .login { max-width: 400px; margin: 12vh auto; }
+  .login form { display: grid; gap: 16px; }
+  .login label { display: grid; gap: 6px; font-size: 13px; font-weight: 750; color: #dcd4ef; }
+  .login input { min-height: 42px; border: 1px solid rgba(245, 240, 255, 0.18); border-radius: 10px; padding: 0 10px; background: var(--inset); color: var(--text); }
+  #loginErr { color: var(--bad); font-size: 13px; margin: 0; }
+
+  @media (max-width: 1100px) { .ai { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: minmax(220px, .8fr) minmax(260px, 1.2fr); }
+    .controls { grid-column: 1 / -1; }
+  }
+  @media (max-width: 600px) {
+    .screen { padding: 14px; }
+    .layout { grid-template-columns: 1fr; }
+    .controls { grid-column: auto; }
+  }
+</style>
+</head>
+<body>
+<div id="login" class="card login" hidden>
+  <p class="eyebrow">FoxLights · Organizer</p>
+  <form id="loginForm">
+    <h1 style="margin:0">Organizer view</h1>
+    <label>Organizer key<input id="keyInput" type="password" autocomplete="current-password" required></label>
+    <button class="btn" type="submit">Open the organizer view</button>
+    <p id="loginErr"></p>
+  </form>
+</div>
+
+<main class="screen" id="app" hidden>
+  <header class="header">
+    <div><p class="eyebrow">FoxLights · Organizer view</p><h1>Room control</h1></div>
+    <div class="status">
+      <span><span class="led" id="ledShow"></span><span id="showConn">connecting</span></span>
+      <span><span class="led" id="ledEar"></span><span id="ear">beat laptop: not heard yet</span></span>
+    </div>
+  </header>
+
+  <section class="layout">
+    <aside class="card phone-card">
+      <h2>One fan's phone</h2>
+      <div class="phone"><div id="screen"></div><div class="notch"></div><div class="pollui" id="phonePoll"></div><div class="cap" id="phoneCap">no phones yet</div></div>
+      <div class="picker">
+        <button id="prevPhone" type="button" aria-label="Previous phone">&#9664;</button>
+        <select id="phonePick" aria-label="Which phone to show"><option>No phones yet</option></select>
+        <button id="nextPhone" type="button" aria-label="Next phone">&#9654;</button>
+      </div>
+      <p class="note" id="phoneNote">Pick a phone here, or click a dot in the crowd.</p>
+      <div class="join">
+        <canvas id="joinQr" width="200" height="200" aria-label="QR code to join FoxLights"></canvas>
+        <p>One QR code for everyone</p>
+        <a id="joinLink" href="/" target="_blank" rel="noopener"></a>
+        <div class="row">
+          <button class="btn secondary" id="copyLink" type="button">Copy link</button>
+          <button class="btn secondary" id="downloadQr" type="button">Download</button>
+        </div>
+      </div>
+    </aside>
+
+    <section class="card">
+      <div class="crowd-head">
+        <h2>Live crowd</h2>
+        <span class="count"><b id="phoneCount">0</b><span id="phoneWord">phones connected</span></span>
+      </div>
+      <div class="warnbox bad" id="earWarn"></div>
+      <div class="warnbox" id="calmWarn">Calm mode is on: phones fade gently on the beat, at most once a second and at less than half brightness. <button class="btn secondary" id="calmOff" type="button">Turn calm mode off</button></div>
+      <div class="warnbox" id="manualWarn">The tempo was set by hand on the stage screen, so the AI's beat is not reaching the phones. <button class="btn secondary" id="follow" type="button">Follow the music again</button></div>
+      <canvas id="crowd" aria-label="Every connected phone, where its fan stands"></canvas>
+      <div class="crowd-stats" id="crowdStats"></div>
+    </section>
+
+    <section class="card controls">
+      <h2>Controls</h2>
+      <button class="btn blackout" id="blackout" type="button" disabled>Blackout</button>
+      <button class="btn" id="startVote" type="button" disabled>Call for vote</button>
+      <button class="btn secondary" id="manageVote" type="button">Manage vote options</button>
+      <p class="status-line" id="voteStatus">Connecting to the show...</p>
+      <div class="result" id="voteResult"></div>
+      <div class="poll" id="poll">
+        <div class="poll-head"><span><b id="pollVotes">0</b> votes</span><span><b id="pollLeft">-</b> s left to change</span></div>
+        <div id="pollOpts"></div>
+        <div class="timer"><div id="pollTimer"></div></div>
+      </div>
+    </section>
+  </section>
+
+  <div class="ai-title"><h2>What the AI hears</h2><span class="muted" id="source">no music heard yet</span></div>
+  <section class="ai">
+    <div class="card">
+      <h3>Beat</h3>
+      <p class="what">The beat laptop at the sound desk listens to the last 10 seconds every second and tells the phones where the next beats land.</p>
+      <div class="stats">
+        <div class="stat"><div class="big" id="bpm">--<small>BPM</small></div></div>
+        <div class="stat"><div class="label">Beat in the bar</div><div class="dots" id="dots"></div></div>
+        <div class="stat"><div class="label">First beat of the bar</div><div class="val" id="barKnown">-</div></div>
+        <div class="stat"><div class="label">The AI hears</div><div class="val" id="aiBpm">-</div></div>
+        <div class="stat"><div class="label">Time to think</div><div class="val" id="think">-</div></div>
+        <div class="stat"><div class="label">Last heard</div><div class="val" id="lastHeard">-</div></div>
+      </div>
+      <canvas id="lane"></canvas>
+      <div class="key">
+        <span><i style="background:var(--heard)"></i>Beats the AI just heard</span>
+        <span><i style="background:var(--beat)"></i>The phones' beat (thick = first of the bar)</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Mood and colours</h3>
+      <p class="what">Phones pulse in these colours, one per bar.</p>
+      <div class="mood-word" id="moodWord"><span class="muted">waiting</span></div>
+      <div class="swatches"><div class="sw"></div><div class="sw"></div><div class="sw"></div></div>
+      <div id="meters"></div>
+      <div class="sub" id="feelHead">How it feels</div>
+      <div id="feels"></div>
+    </div>
+    <div class="card">
+      <h3>Showpiece picks</h3>
+      <p class="what">The two showpieces the next vote will offer the crowd, chosen from the mood.</p>
+      <div class="cards" id="cards"></div>
+      <div class="reason muted" id="reason"></div>
+    </div>
+    <div class="card">
+      <h3>As it happened</h3>
+      <p class="what">The AI changing its mind and the room changing, newest first.</p>
+      <ul id="log"></ul>
+    </div>
+  </section>
+</main>
+
+<dialog id="voteDialog">
+  <form method="dialog" id="voteForm">
+    <h2>Vote options</h2>
+    <p class="muted" style="margin:0">The crowd picks between two showpieces, and the winner plays at the next breakdown in the music.</p>
+    <h3>The next vote offers</h3>
+    <div class="next-pair" id="nextPair"></div>
+    <p class="muted" id="nextWhy"></p>
+    <h3>When votes happen</h3>
+    <label>Open a vote on its own
+      <select id="setEvery">
+        <option value="0">Never: only when I call for one</option>
+        <option value="300000">Every 5 minutes</option>
+        <option value="600000">Every 10 minutes</option>
+        <option value="900000">Every 15 minutes</option>
+        <option value="1800000">Every 30 minutes</option>
+        <option value="3600000">Every hour</option>
+      </select>
+    </label>
+    <label>Listen to the music before the vote opens
+      <select id="setListen">
+        <option value="0">No wait</option>
+        <option value="5000">5 seconds</option>
+        <option value="10000">10 seconds</option>
+        <option value="20000">20 seconds</option>
+        <option value="30000">30 seconds</option>
+      </select>
+    </label>
+    <label>Keep the vote open at least
+      <select id="setOpen">
+        <option value="10000">10 seconds</option>
+        <option value="20000">20 seconds</option>
+        <option value="30000">30 seconds</option>
+        <option value="60000">1 minute</option>
+        <option value="120000">2 minutes</option>
+      </select>
+    </label>
+    <p class="muted" id="setStatus" style="min-height:20px"></p>
+    <div class="actions">
+      <button class="btn secondary" value="cancel" type="submit">Close</button>
+      <button class="btn" id="saveVote" type="button">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module">
+import QRCode from "qrcode";
+
+const $ = id => document.getElementById(id);
+const fmtClock = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const SHOW = { Fireworks: "\u{1F386}", Ocean: "\u{1F30A}", Lighters: "\u{1F525}" };
+const SHOW_OF = { fireworks: "Fireworks", ocean: "Ocean", lighters: "Lighters" };
+const FEEL_NAMES = ["joyful", "epic", "dark", "calm", "tender"];
+const HEX = /^#[\da-f]{6}$/i;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const FAN_URL = `${location.origin}/`;
+
+// ---------------------------------------------------------------- login: the organizer key, kept in the address like /stage
+const params = new URLSearchParams(location.search);
+const KEY = params.get("key") || "";
+if (!KEY) {
+  $("login").hidden = false;
+  $("loginForm").onsubmit = e => { e.preventDefault(); const u = new URL(location.href); u.searchParams.set("key", $("keyInput").value.trim()); u.searchParams.delete("wrong"); location.assign(u); };
+  if (params.has("wrong")) $("loginErr").textContent = "That key was not accepted.";
+} else {
+  $("app").hidden = false;
+}
+
+// ---------------------------------------------------------------- the join QR: one code for everyone, to copy or download
+$("joinLink").href = FAN_URL; $("joinLink").textContent = FAN_URL;
+QRCode.toCanvas($("joinQr"), FAN_URL, { width: 200, margin: 2, color: { dark: "#1e1b2e", light: "#ffffff" } }).catch(() => { $("joinLink").textContent = `${FAN_URL} (QR code failed)`; });
+function flash(button, text) { const was = button.dataset.label || button.textContent; button.dataset.label = was; button.textContent = text; setTimeout(() => { button.textContent = was; }, 1600); }
+$("copyLink").onclick = async () => {
+  try { await navigator.clipboard.writeText(FAN_URL); flash($("copyLink"), "Copied"); return; } catch {}
+  // without the clipboard (plain http on another machine): copy through a selected text box
+  const t = document.createElement("textarea"); t.value = FAN_URL; t.style.position = "fixed"; t.style.opacity = "0"; document.body.append(t); t.select();
+  let ok = false; try { ok = document.execCommand("copy"); } catch {}
+  t.remove(); flash($("copyLink"), ok ? "Copied" : "Copy failed");
+};
+$("downloadQr").onclick = async () => {
+  try {
+    const url = await QRCode.toDataURL(FAN_URL, { width: 1024, margin: 4, color: { dark: "#000000", light: "#ffffff" } });
+    const a = document.createElement("a"); a.href = url; a.download = `foxlights-join-${location.hostname}.png`; document.body.append(a); a.click(); a.remove();
+  } catch { flash($("downloadQr"), "Failed"); }
+};
+
+// ---------------------------------------------------------------- state
+let ws = null, connected = false, everConnected = false, events = [];
+const clients = new Map();
+let cues = [], tempos = [], operatorColor = null, manualTempo = false, roomSeen = false, calmOn = false;
+let music = null, lastMusicSeen = null;
+let poll = null, pollTotal = null, lastPoll = null, votePending = false, result = null;
+let selected = null, areaNames = {};
+// room clock from ping/pong, as the phones do: keep the offset from the fastest round trips
+let samples = [], pingId = 0; const pings = new Map();
+const offset = () => samples.length ? samples.reduce((a, b) => (b.rtt < a.rtt ? b : a)).off : null;
+const roomNow = () => offset() == null ? null : performance.now() + offset();
+function ping() { if (!connected) return; const id = ++pingId, t0 = performance.now(); pings.set(id, t0); ws.send(JSON.stringify({ t: "ping", id, t0 })); }
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  ws = new WebSocket(`${proto}//${location.host}/ws?role=organizer&key=${encodeURIComponent(KEY)}`);
+  let opened = false;
+  ws.onopen = () => { opened = true; connected = true; everConnected = true; logEv("room", "connected to the show"); for (let i = 0; i < 8; i++) setTimeout(ping, i * 60); ws.send(JSON.stringify({ t: "room.state" })); };
+  ws.onclose = () => {
+    if (!opened && !everConnected) { const u = new URL(location.href); u.searchParams.delete("key"); u.searchParams.set("wrong", "1"); location.replace(u); return; }
+    if (connected) logEv("warn", "lost the show; reconnecting");
+    connected = false; setTimeout(connect, 2000);
+  };
+  ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch { return; } onRoom(m); };
+}
+setInterval(ping, 2000);
+function send(o) { if (connected) ws.send(JSON.stringify(o)); }
+
+function logEv(who, txt) { events.push({ t: fmtClock(), who, txt }); if (events.length > 300) events.shift(); renderLog(); }
+function renderLog() {
+  $("log").innerHTML = events.slice(-80).reverse().map(e => `<li><span class="t">${e.t}</span><b class="b-${e.who}">${{ beat: "Beat AI", mood: "Mood", show: "Vote", warn: "Show", room: "Room" }[e.who]}</b><span>${esc(e.txt)}</span></li>`).join("") || '<li class="muted">Nothing yet.</li>';
+}
+
+// ---------------------------------------------------------------- the show's messages
+function onRoom(m) {
+  if (m.t === "pong") {
+    const t0 = pings.get(m.id); if (t0 == null) return; pings.delete(m.id);
+    const t3 = performance.now(); samples.push({ rtt: (t3 - t0) - (m.t2 - m.t1), off: ((m.t1 - t0) + (m.t2 - t3)) / 2 }); if (samples.length > 16) samples.shift();
+    return;
+  }
+  if (m.t === "room.state" || m.t === "clients") {
+    if (Array.isArray(m.clients)) {
+      const before = clients.size;
+      clients.clear();
+      for (const c of m.clients) if (c && typeof c.cid === "string" && typeof c.x === "number" && typeof c.y === "number") clients.set(c.cid, { cid: c.cid, pixel: c.pixel, x: c.x, y: c.y, area: c.area || null });
+      if (roomSeen && clients.size !== before) logEv("room", `${clients.size} phone${clients.size === 1 ? "" : "s"} connected`);
+      if (selected && !clients.has(selected)) selected = null;
+      if (!selected && clients.size) selected = clients.keys().next().value;
+      renderPicker();
+    }
+    if (Array.isArray(m.cues)) cues = m.cues.filter(c => c && typeof c.at === "number");
+    if (m.t === "room.state") {
+      tempos = Array.isArray(m.tempos) ? m.tempos : [];
+      manualTempo = m.operatorTempoOverride === true;
+      operatorColor = HEX.test(m.operatorColor || "") ? m.operatorColor : null;
+      calmOn = m.calm === true;
+      if (m.music) onMusic(m.music);
+      roomSeen = true;
+    }
+    return;
+  }
+  const now = roomNow() ?? 0;
+  if (m.t === "music") onMusic(m);
+  else if (m.t === "cue" && typeof m.at === "number") {
+    cues = [...cues.filter(c => c.id !== m.id && c.at + c.dur >= now), m];
+    if (SHOW_OF[m.fx]) logEv("show", `${SHOW_OF[m.fx]} scheduled on the phones${m.at > now ? `, in ${Math.round((m.at - now) / 1000)} s` : ""}`);
+    if (m.fx === "blackout") logEv("room", "blackout: every phone goes dark for 30 s");
+  } else if (m.t === "tempo" && typeof m.bpm === "number") {
+    tempos = [...tempos.filter(s => s.b0 < m.b0), { bpm: m.bpm, b0: m.b0, bpb: m.bpb }];
+  } else if (m.t === "tempo.mode") {
+    manualTempo = m.manual === true;
+    logEv("room", manualTempo ? "tempo set by hand on the stage screen: the AI's beat is paused" : "following the music's beat again");
+  } else if (m.t === "operator.color" && HEX.test(m.color || "")) operatorColor = m.color;
+  else if (m.t === "operator.color.reset") { operatorColor = null; cues = cues.filter(c => c.fx !== "pulse" && c.fx !== "strobe"); }
+  else if (m.t === "error") logEv("warn", `the show said: ${m.error}`);
+}
+
+function onMusic(m) {
+  const prev = music && music.insight, cur = m.insight;
+  if (cur && prev) {
+    if (cur.name !== prev.name) logEv("mood", `now "${cur.name}"`);
+    if ((cur.showpieces || []).join() !== (prev.showpieces || []).join()) logEv("show", `next vote would offer ${cur.showpieces.join(" vs ")}`);
+    if (cur.source !== prev.source) logEv("beat", `now hearing ${cur.source}`);
+  } else if (cur && !prev) logEv("beat", `the beat laptop is heard: ${cur.source || "music"}`);
+  if (m.bpm && music && music.bpm && Math.abs(m.bpm - music.bpm) > 0.5) logEv("beat", `the AI hears ${m.bpm.toFixed(1)} BPM`);
+  music = m;
+  setMood();
+}
+
+// ---------------------------------------------------------------- which phone the preview shows
+fetch("/api/venue").then(r => r.json()).then(v => { for (const a of v.areas || []) areaNames[a.id] = a.name; renderPicker(true); }).catch(() => {});
+const phoneName = c => `Phone ${c.pixel ?? c.cid}${c.area ? ` · ${areaNames[c.area] || c.area}` : ""}`;
+let pickerKey = "";
+function renderPicker(force) {
+  const list = [...clients.values()].sort((a, b) => (a.pixel ?? 0) - (b.pixel ?? 0));
+  const key = list.map(c => `${c.cid}:${c.area}`).join();
+  if (force || key !== pickerKey) {
+    pickerKey = key;
+    $("phonePick").innerHTML = list.length ? list.map(c => `<option value="${esc(c.cid)}">${esc(phoneName(c))}</option>`).join("") : "<option>No phones yet</option>";
+  }
+  if (selected) $("phonePick").value = selected;
+  const none = !list.length;
+  $("phonePick").disabled = none; $("prevPhone").disabled = list.length < 2; $("nextPhone").disabled = list.length < 2;
+}
+function step(by) {
+  const list = [...clients.values()].sort((a, b) => (a.pixel ?? 0) - (b.pixel ?? 0));
+  if (!list.length) return;
+  const at = Math.max(0, list.findIndex(c => c.cid === selected));
+  selected = list[(at + by + list.length) % list.length].cid; renderPicker();
+}
+$("phonePick").onchange = () => { if (clients.has($("phonePick").value)) selected = $("phonePick").value; };
+$("prevPhone").onclick = () => step(-1);
+$("nextPhone").onclick = () => step(1);
+
+// ---------------------------------------------------------------- mood panel
+const METERS = [["loudness", "quiet", "loudness", "loud", "#6b6488,#d9d4ee"], ["intensity", "gentle", "intensity", "busy and punchy", "#6b6488,#f7b389"],
+  ["brightness", "dark", "brightness", "bright", "#7d6bb3,#ffe08a"], ["energy", "calm", "overall energy", "intense", "#8ec5ff,#ff8a8a"]];
+$("meters").innerHTML = METERS.map(([k, a, n, b, g]) => `<div class="meter"><div class="ends"><span>${a}</span><span>${n}</span><span>${b}</span></div><div class="bar"><div id="m-${k}" style="background:linear-gradient(90deg,${g})"></div></div></div>`).join("");
+$("feels").innerHTML = FEEL_NAMES.map(k => `<div class="feel"><span>${k}</span><div class="bar"><div id="f-${k}"></div></div><span class="n" id="fn-${k}"></span></div>`).join("");
+$("cards").innerHTML = Object.entries(SHOW).map(([k, ico]) => `<div class="pick" data-k="${k}"><div class="rank"></div><div class="ico">${ico}</div><div class="nm">${k}</div></div>`).join("");
+$("dots").innerHTML = [0, 1, 2, 3].map(i => `<div class="dot${i ? "" : " one"}">${i + 1}</div>`).join("");
+
+// the two showpieces the next vote offers: the AI's picks, or (as the show does without them) two from the mood's energy
+function nextPair() {
+  const i = music && music.insight;
+  const ai = i && Array.isArray(i.showpieces) && i.showpieces.length >= 2 ? i.showpieces.slice(0, 2)
+    : music && Array.isArray(music.picks) ? music.picks.map(p => SHOW_OF[p.id]).filter(Boolean).slice(0, 2) : [];
+  if (ai.length === 2 && ai[0] !== ai[1]) return { pair: ai, why: i && i.reason ? `The AI's picks: ${i.reason}` : "The AI's picks for the music right now." };
+  const energy = music && music.mood && music.mood.energy;
+  if (!Number.isFinite(energy)) return { pair: ["Fireworks", "Lighters"], why: "No music heard yet, so the default pair." };
+  return energy >= 0.5 ? { pair: ["Fireworks", "Ocean"], why: "Chosen from the music's energy (high)." } : { pair: ["Lighters", "Ocean"], why: "Chosen from the music's energy (low)." };
+}
+
+function setMood() {
+  const i = music && music.insight, pal = music && music.mood && music.mood.palette;
+  $("moodWord").innerHTML = i ? esc(i.name.charAt(0).toUpperCase() + i.name.slice(1)) : '<span class="muted">waiting for the beat laptop</span>';
+  document.querySelectorAll(".sw").forEach((s, k) => { const c = pal ? pal[k] : null; s.style.background = c || ""; s.innerHTML = c ? `<span>${c}</span>` : ""; });
+  METERS.forEach(([k]) => $("m-" + k).style.width = `${i && typeof i[k] === "number" ? i[k] * 100 : 0}%`);
+  const f = i && i.feelings && Object.keys(i.feelings).length ? i.feelings : null;
+  $("feelHead").textContent = f ? "How it feels (smoothed over the AI's last 3 listens)" : "How it feels (the feelings AI is not running on the laptop)";
+  FEEL_NAMES.forEach(k => { $("f-" + k).style.width = `${f ? (f[k] || 0) * 100 : 0}%`; $("fn-" + k).textContent = f ? `${Math.round((f[k] || 0) * 100)}%` : ""; });
+  const picks = i && i.showpieces ? i.showpieces : music && Array.isArray(music.picks) ? music.picks.map(p => SHOW_OF[p.id]) : [];
+  document.querySelectorAll(".pick").forEach(c => {
+    const k = picks.indexOf(c.dataset.k);
+    c.classList.toggle("on", k >= 0); c.classList.toggle("first", k === 0); c.classList.toggle("second", k === 1);
+    c.querySelector(".rank").textContent = k === 0 ? "first" : k === 1 ? "second" : "";
+  });
+  $("reason").textContent = i ? i.reason : "";
+  $("think").textContent = i && i.thinkMs != null ? `${i.thinkMs} ms` : "-";
+  $("barKnown").textContent = i && i.barKnown != null ? (i.barKnown ? "heard" : "guessed") : "-";
+  $("aiBpm").textContent = music && music.bpm ? `${music.bpm.toFixed(1)} BPM` : "-";
+  $("source").textContent = i && i.source ? `hearing: ${i.source}` : "no music heard yet";
+  if ($("voteDialog").open) renderNextPair();
+}
+
+// ---------------------------------------------------------------- votes (REST, same server)
+async function api(path, body, headers = {}, method = "POST") {
+  const r = await fetch(path, { method, headers: { "Content-Type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  let j = null; try { j = await r.json(); } catch {}
+  return [r.status, j];
+}
+async function pollLoop() {
+  try {
+    const [code, body] = await api("/api/poll/reinitialize", {});
+    onPoll(code === 200 ? body : null);
+  } catch {}
+  setTimeout(pollLoop, 500);
+}
+function onPoll(p) {
+  if (p && (!poll || poll.pollId !== p.pollId)) {
+    votePending = false; result = null; pollTotal = Math.max(1, p.remainingMs);
+    logEv("show", `vote open on the phones: ${p.options.map(o => o.label).join(" vs ")}`);
+  }
+  if (!p && poll) {
+    const last = lastPoll || poll, total = last.counts.reduce((a, b) => a + b, 0);
+    const win = last.counts.reduce((w, c, i) => (c > last.counts[w] ? i : w), 0);
+    result = { label: last.options[win].label, share: total ? Math.round(last.counts[win] / total * 100) : null, votes: total, playsAt: last.playsAt };
+    logEv("show", `crowd chose ${result.label}${result.share != null ? ` (${result.share}% of ${total})` : " (no votes; first option)"}`);
+  }
+  poll = p; if (p) lastPoll = p;
+}
+async function startVote() {
+  $("startVote").disabled = true;
+  const [code, body] = await api("/api/organizer/votes", {}, { "X-Organizer-Key": KEY }).catch(() => [0, null]);
+  if (code === 202) { votePending = true; result = null; logEv("show", "vote called: listening to the music first"); }
+  else { const msg = (body && body.error) || "Could not start the vote."; $("voteStatus").textContent = msg; logEv("warn", msg); }
+}
+
+// ---------------------------------------------------------------- vote options
+const SETTINGS = { voteEveryMs: "setEvery", listenMs: "setListen", voteOpenMinMs: "setOpen" };
+function choose(select, value) {
+  // keep a value set elsewhere (e.g. through the API) selectable, as it is
+  if (![...select.options].some(o => Number(o.value) === value)) select.add(new Option(`${Math.round(value / 1000)} seconds (current)`, String(value)));
+  select.value = String(value);
+}
+function renderNextPair() {
+  const { pair, why } = nextPair();
+  $("nextPair").innerHTML = pair.map(k => `<div><span>${SHOW[k] || ""}</span>${esc(k)}</div>`).join("");
+  $("nextWhy").textContent = why;
+}
+$("manageVote").onclick = async () => {
+  renderNextPair(); $("setStatus").textContent = "Loading...";
+  $("voteDialog").showModal();
+  const [code, s] = await api("/api/organizer/settings", undefined, { "X-Organizer-Key": KEY }, "GET").catch(() => [0, null]);
+  if (code !== 200 || !s) { $("setStatus").textContent = "Could not load the vote settings."; return; }
+  for (const [k, id] of Object.entries(SETTINGS)) if (Number.isFinite(s[k])) choose($(id), s[k]);
+  $("setStatus").textContent = "";
+};
+$("saveVote").onclick = async () => {
+  const patch = {}; for (const [k, id] of Object.entries(SETTINGS)) patch[k] = Number($(id).value);
+  $("setStatus").textContent = "Saving...";
+  const [code, body] = await api("/api/organizer/settings", patch, { "X-Organizer-Key": KEY }, "PUT").catch(() => [0, null]);
+  if (code === 200) { $("setStatus").textContent = "Saved."; logEv("show", patch.voteEveryMs ? `votes open on their own every ${Math.round(patch.voteEveryMs / 60000)} min` : "votes open only when called"); setTimeout(() => $("voteDialog").close(), 600); }
+  else $("setStatus").textContent = (body && body.error) || "Could not save.";
+};
+
+// ---------------------------------------------------------------- what a phone shows (the fan app's reading of the show)
+const activeCues = now => cues.filter(c => c.at <= now && now < c.at + c.dur);
+const calmMode = now => now != null && activeCues(now).some(c => c.fx === "calm" && !String(c.id).startsWith("calm-source"));
+function tempoNow(now) { return tempos.filter(s => s.b0 <= now).at(-1) || tempos[0] || null; }
+function calmBeat(at) {
+  const t = tempos.filter(s => s.b0 <= at).at(-1) || tempos[0]; if (!t) return true;
+  const beat = 60000 / t.bpm, stride = beat < 500 - 1e-6 ? 2 : 1, calmStride = stride * Math.ceil(Math.ceil(t.bpm / 60) / stride);
+  return Math.round((at - t.b0) / beat) % calmStride === 0;
+}
+function phoneLook(client, now) {
+  const act = activeCues(now);
+  const t = tempoNow(now), bpm = t ? t.bpm : 120, b0 = t ? t.b0 : 0;
+  const calm = act.some(c => c.fx === "calm");
+  const pulse = (beats, maxHz, peak) => {
+    const per = Math.max(beats, Math.ceil(bpm / (60 * maxHz))), period = 60000 / bpm * per;
+    return peak * (0.5 - 0.5 * Math.cos((Math.max(0, now - b0) % period) / period * Math.PI * 2));
+  };
+  const beatColor = operatorColor || "#ffffff", calmColor = operatorColor || "#6E5BA8", calmI = pulse(4, 0.5, 0.3);
+  if (act.some(c => c.fx === "blackout")) return { color: "#000000", i: 0, what: "blackout" };
+  const sel = act.filter(c => c.areas && c.areas.includes(client.area || "")).at(-1) || act.filter(c => !c.areas).at(-1);
+  if (!sel) return calm ? { color: calmColor, i: calmI, what: "calm glow" } : { color: beatColor, i: pulse(1, 2, 1), what: "pulsing on the beat" };
+  if (sel.fx === "calm") return { color: calmColor, i: calmI, what: String(sel.id).startsWith("calm-source") ? "calm glow (no music heard)" : "calm glow" };
+  if (sel.fx === "gradient") return { color: (sel.p.colors || ["#000000"])[0], i: 1, what: "gradient" };
+  if (sel.fx === "beat") {
+    const c = operatorColor || sel.p.color || beatColor;
+    const mood = sel.p.color && !operatorColor && sel.p.color.toLowerCase() !== "#ffffff";
+    const what = `${calm ? "fading gently" : "pulsing"} ${mood ? "in the mood colours" : "on the beat"}`;
+    if (calm && !calmBeat(sel.at)) return { color: c, i: 0, what };
+    return { color: c, i: (calm ? 0.4 : 1) * (0.5 - 0.5 * Math.cos(Math.max(0, now - sel.at) / Math.max(1, sel.dur) * Math.PI * 2)), what };
+  }
+  if (SHOW_OF[sel.fx]) {
+    const s = sel.p.speed, beats = s === undefined ? 1 : s >= 0.6 ? 1 : s >= 0.3 ? 2 : 4;
+    return { color: operatorColor || sel.p.color || "#FFFFFF", i: pulse(beats, calm ? 1 : 2, calm ? 0.4 : 1), what: `${SHOW[SHOW_OF[sel.fx]]} ${SHOW_OF[sel.fx]} (crowd's choice)` };
+  }
+  if (sel.fx === "pulse" || sel.fx === "strobe") {
+    const hz = sel.fx === "strobe" ? Math.min(sel.p.hz || 2, calm ? 1 : 2) : calm ? 1 : 2;
+    return { color: sel.p.color || beatColor, i: pulse(1, hz, calm ? 0.4 : 1), what: "operator pulse" };
+  }
+  if (sel.fx === "glow") return { color: sel.p.color || "#000000", i: 1, what: "glowing for its area's vote" };
+  return { color: sel.p.color || "#000000", i: 1, what: sel.fx };
+}
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const scaled = (h, i) => `rgb(${hex(h).map(v => Math.round(v * Math.max(0, Math.min(1, i)))).join(",")})`;
+
+// ---------------------------------------------------------------- buttons
+$("startVote").onclick = startVote;
+$("blackout").onclick = () => send({ t: "blackout" });
+$("follow").onclick = () => send({ t: "tempo.follow" });
+$("calmOff").onclick = () => send({ t: "calm.set", on: false });
+
+// ---------------------------------------------------------------- rendering
+function earState(now) {
+  if (!music || music.lastAt == null || now == null) return { heard: false, ever: false };
+  const ago = now - music.lastAt;
+  return { heard: ago < (music.timeoutMs || 4000), ever: true, ago };
+}
+function renderStatus(now) {
+  $("ledShow").className = "led " + (connected ? "ok" : "bad");
+  $("showConn").textContent = connected ? "show connected" : "show: reconnecting";
+  const e = earState(now);
+  $("ledEar").className = "led " + (e.heard ? "ok" : e.ever ? "bad" : "");
+  $("ear").textContent = e.heard ? "beat laptop: listening" : e.ever ? `beat laptop: offline for ${Math.round(e.ago / 1000)} s` : "beat laptop: not heard yet";
+  $("lastHeard").textContent = e.ever ? (e.ago < 1500 ? "just now" : `${Math.round(e.ago / 1000)} s ago`) : "-";
+  const w = $("earWarn");
+  w.classList.toggle("on", connected && !e.heard);
+  w.textContent = !e.ever ? "The beat laptop hasn't sent anything yet. Start it at the sound desk; until then phones pulse on a steady default beat."
+    : `The beat laptop has gone quiet (${Math.round(e.ago / 1000)} s). Phones carry on gently on the last beat, in its last colours, and follow the music again as soon as it is back.`;
+  if (e.ever && !e.heard && lastMusicSeen !== false) logEv("warn", "the beat laptop went quiet: phones carry on gently on the last beat");
+  if (e.heard && lastMusicSeen === false) logEv("beat", "the beat laptop is back");
+  if (e.ever) lastMusicSeen = e.heard;
+}
+function renderRoom(now) {
+  const calm = now != null ? calmMode(now) : calmOn;
+  $("phoneCount").textContent = clients.size;
+  $("phoneWord").textContent = clients.size === 1 ? "phone connected" : "phones connected";
+  $("follow").disabled = !connected;
+  $("calmWarn").classList.toggle("on", connected && roomSeen && calm);
+  $("manualWarn").classList.toggle("on", connected && roomSeen && manualTempo);
+  // blackout lasts 30 s: show how long is left, so the lights coming back is no surprise
+  const dark = now != null && activeCues(now).filter(c => c.fx === "blackout").at(-1);
+  const b = $("blackout");
+  b.disabled = !connected;
+  b.classList.toggle("on", !!dark);
+  b.textContent = dark ? `Blackout on · ${Math.ceil((dark.at + dark.dur - now) / 1000)} s left` : "Blackout";
+}
+function renderVote(now) {
+  const open = poll && poll.status !== "closed";
+  $("startVote").disabled = !connected || open || votePending;
+  if (!connected) $("voteStatus").textContent = "Not connected to the show.";
+  else if (open) $("voteStatus").textContent = "Voting is open on the fans' phones. Votes can change until 10 s before the showpiece plays.";
+  else if (votePending) $("voteStatus").textContent = "Listening to the music first; the vote then opens on the fans' phones...";
+  else $("voteStatus").textContent = `The next vote offers ${nextPair().pair.join(" or ")}.`;
+  if (result && now != null) {
+    const inS = Math.round((result.playsAt - now) / 1000);
+    $("voteResult").innerHTML = `Crowd's choice: <b>${SHOW[result.label] || ""} ${esc(result.label)}</b>${result.share != null ? ` (${result.share}% of ${result.votes} votes)` : " (no votes, first option)"}, ${inS > 0 ? `plays on the phones in ${inS} s` : "its turn on the phones has come"}.`;
+  } else $("voteResult").textContent = "";
+  $("poll").classList.toggle("on", !!poll);
+  const pp = $("phonePoll");
+  if (!poll) { pp.classList.remove("on"); return; }
+  const total = poll.counts.reduce((a, b) => a + b, 0);
+  const left = now != null ? Math.max(0, poll.locksAt - now) : poll.remainingMs;
+  const pct = poll.counts.map(c => total ? c / total * 100 : 0), lead = poll.counts.reduce((w, c, i) => (c > poll.counts[w] ? i : w), 0);
+  if ($("pollOpts").dataset.poll !== poll.pollId) {
+    $("pollOpts").dataset.poll = poll.pollId;
+    $("pollOpts").innerHTML = poll.options.map((o, i) => `<div class="opt" id="opt${i}"><div class="lbl"><span>${SHOW[o.label] || ""} ${esc(o.label)}</span><span id="optPct${i}">0%</span></div><div class="bar"><div id="optBar${i}" style="background:${HEX.test(o.color) ? o.color : "#7cf5c4"}"></div></div></div>`).join("");
+  }
+  $("pollVotes").textContent = total.toLocaleString(); $("pollLeft").textContent = Math.ceil(left / 1000);
+  $("pollTimer").style.width = `${(1 - left / (pollTotal || 1)) * 100}%`;
+  poll.options.forEach((o, i) => { $("optBar" + i).style.width = `${pct[i]}%`; $("optPct" + i).textContent = `${Math.round(pct[i])}% (${poll.counts[i].toLocaleString()})`; $("opt" + i).classList.toggle("lead", i === lead && total > 0); });
+  if (selected) {
+    pp.classList.add("on");
+    pp.innerHTML = `<div class="q">Vote: what's next?</div>` + poll.options.map((o, i) => `<div class="po"><i style="width:${pct[i]}%"></i><span>${SHOW[o.label] || ""} ${esc(o.label)} ${Math.round(pct[i])}%</span></div>`).join("");
+  } else pp.classList.remove("on");
+}
+
+function fit(c) { const r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
+  const x = c.getContext("2d"); x.setTransform(dpr, 0, 0, dpr, 0, 0); return [x, r.width, r.height]; }
+
+let crowdBox = null;
+function drawCrowd(now) {
+  const [x, w, h] = fit($("crowd"));
+  x.fillStyle = "#1e1b2e"; x.fillRect(0, 0, w, h);
+  const sw = w * 0.5, sx = (w - sw) / 2;
+  x.fillStyle = "#3a2f5b"; x.fillRect(sx, 8, sw, 26);
+  x.fillStyle = "#b8aecf"; x.font = "12px system-ui"; x.textAlign = "center"; x.fillText("STAGE", w / 2, 26);
+  const top = 48, bottom = h - 10, left = 10, right = w - 10;
+  crowdBox = { top, bottom, left, right };
+  x.strokeStyle = "rgba(245,240,255,.12)"; x.lineWidth = 1;
+  for (let k = 1; k < 3; k++) { const gx = left + (right - left) * k / 3, gy = top + (bottom - top) * k / 3;
+    x.beginPath(); x.moveTo(gx, top); x.lineTo(gx, bottom); x.stroke(); x.beginPath(); x.moveTo(left, gy); x.lineTo(right, gy); x.stroke(); }
+  if (!clients.size) {
+    x.fillStyle = "#b8aecf"; x.font = "14px system-ui";
+    x.fillText(connected ? "No phones connected yet." : "Not connected to the show.", w / 2, (top + bottom) / 2);
+    if (connected) { x.font = "12px system-ui"; x.fillText(`Fans join at ${FAN_URL}`, w / 2, (top + bottom) / 2 + 20); }
+  }
+  x.textAlign = "left";
+  const size = Math.max(5, Math.min(12, Math.sqrt((right - left) * (bottom - top) * 0.5 / Math.max(1, clients.size)) * 0.6));
+  const looks = {};
+  for (const c of clients.values()) {
+    const px = left + c.x * (right - left), py = top + c.y * (bottom - top);
+    const look = now != null ? phoneLook(c, now) : { color: "#222222", i: 1, what: "-" };
+    looks[look.what] = (looks[look.what] || 0) + 1;
+    x.fillStyle = scaled(look.color, 0.12 + 0.88 * look.i); x.shadowColor = look.color; x.shadowBlur = 12 * look.i;
+    x.beginPath(); x.arc(px, py, size / 2, 0, Math.PI * 2); x.fill();
+  }
+  x.shadowBlur = 0;
+  const s = selected && clients.get(selected);
+  if (s) { const px = left + s.x * (right - left), py = top + s.y * (bottom - top);
+    x.strokeStyle = "#7cf5c4"; x.lineWidth = 2; x.beginPath(); x.arc(px, py, size / 2 + 6, 0, Math.PI * 2); x.stroke(); }
+  const pattern = Object.entries(looks).sort((a, b) => b[1] - a[1])[0], t = now != null ? tempoNow(now) : null;
+  $("crowdStats").innerHTML = `<span>Phones now: <b>${pattern ? esc(pattern[0]) : "-"}</b></span>` +
+    (t ? `<span>The phones' beat: <b>${t.bpm.toFixed(1)} BPM</b></span>` : "") +
+    (clients.size ? `<span>Click a dot to see that fan's screen.</span>` : "");
+}
+$("crowd").onclick = e => {
+  if (!crowdBox) return; const r = e.target.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  let best = null, bd = Infinity;
+  for (const c of clients.values()) { const d = Math.hypot(crowdBox.left + c.x * (crowdBox.right - crowdBox.left) - mx, crowdBox.top + c.y * (crowdBox.bottom - crowdBox.top) - my); if (d < bd) { bd = d; best = c.cid; } }
+  if (best) { selected = best; renderPicker(); }
+};
+
+// the last 4 s and the next 3 s: the beats the AI heard, and the phones' beat grid
+function drawLane(now) {
+  const [x, w, h] = fit($("lane")); x.clearRect(0, 0, w, h);
+  if (now == null) return;
+  const t0 = now - 4000, t1 = now + 3000, X = v => (v - t0) / (t1 - t0) * w;
+  const rows = { heard: 34, pred: 90 };
+  x.fillStyle = "#ffffff08"; x.fillRect(X(now), 0, w - X(now), h);
+  x.font = "11px system-ui"; x.fillStyle = "#b8aecf";
+  x.fillText("the AI heard", 4, rows.heard - 15); x.fillText("the phones' beat", 4, rows.pred - 17);
+  x.fillText("past", 4, h - 2); x.fillText("future", w - 38, h - 2);
+  const i = music && music.insight;
+  if (i && Array.isArray(i.heard)) {
+    const bars = new Set(i.heardBars || []); x.fillStyle = "#8ec5ff";
+    for (const b of i.heard) if (b >= t0 && b <= t1) { const th = bars.has(b) ? 4 : 2; x.fillRect(X(b) - th / 2, rows.heard - 9, th, 18); }
+  }
+  for (const seg of tempos) {
+    const next = tempos.find(s => s.b0 > seg.b0), end = Math.min(t1, next ? next.b0 : Infinity), p = 60000 / seg.bpm;
+    for (let k = Math.max(0, Math.ceil((t0 - seg.b0) / p)); seg.b0 + k * p < end; k++) {
+      const b = seg.b0 + k * p, one = k % seg.bpb === 0, th = one ? 5 : 2.5;
+      x.fillStyle = "#f7b389"; x.fillRect(X(b) - th / 2, rows.pred - (one ? 13 : 9), th, one ? 26 : 18);
+    }
+  }
+  x.fillStyle = "#fff"; x.fillRect(X(now) - 1, 6, 2, h - 18); x.fillText("now", X(now) + 4, h - 2);
+}
+
+function frame() {
+  const now = roomNow();
+  renderStatus(now); renderRoom(now); renderVote(now);
+  drawCrowd(now); drawLane(now);
+  const dots = [...document.querySelectorAll(".dot")], t = now != null ? tempoNow(now) : null;
+  if (t) {
+    $("bpm").innerHTML = `${t.bpm.toFixed(1)}<small>BPM</small>`;
+    const p = 60000 / t.bpm, k = Math.floor((now - t.b0) / p), inBar = ((k % t.bpb) + t.bpb) % t.bpb;
+    dots.forEach((d, i) => d.classList.toggle("on", i === inBar));
+  } else { $("bpm").innerHTML = "--<small>BPM</small>"; dots.forEach(d => d.classList.remove("on")); }
+  const c = selected && clients.get(selected);
+  if (!c) {
+    $("screen").style.background = "#000"; $("phoneCap").textContent = connected ? "no phones yet" : "not connected";
+  } else {
+    const look = now != null ? phoneLook(c, now) : { color: "#000000", i: 0, what: "-" };
+    $("screen").style.background = scaled(look.color, 0.08 + 0.92 * look.i);
+    $("phoneCap").textContent = look.what;
+  }
+  requestAnimationFrame(frame);
+}
+if (KEY) { renderLog(); setMood(); renderPicker(); connect(); pollLoop(); requestAnimationFrame(frame); }
+</script>
+</body>
+</html>

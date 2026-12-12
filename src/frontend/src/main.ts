@@ -5,7 +5,7 @@ import { isPhoneDevice } from "./device";
 if (window.location.pathname === "/stage" || window.location.pathname === "/stage/") {
   void import("./stage");
 }
-// the organizer screen is a page of its own (public/organizer.html)
+// the organizer screen is a page of its own (organizer.html, a second Vite page)
 if (window.location.pathname === "/organizer" || window.location.pathname === "/organizer/") {
   window.location.replace(`/organizer.html${window.location.search}`);
 }
