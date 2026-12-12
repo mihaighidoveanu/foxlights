@@ -1,12 +1,14 @@
 # Builds the FoxLights Ear sound-desk app: a .dmg for Mac (Apple Silicon) and a one-click .exe for Windows.
-# Run it from the Actions tab ("Run workflow"), or push a tag like ear-v0.1.0.
+# Runs when the app or the AI changes, from the Actions tab ("Run workflow"), or on a tag like ear-v0.1.0.
 # The installers appear as downloads at the bottom of the run's page.
 name: FoxLights Ear installers
 
 on:
   workflow_dispatch:
   push:
+    branches: ["**"]
     tags: ["ear-v*"]
+    paths: ["src/ear-app/**", "src/laptop/foxlight_laptop/**", "src/laptop/ear.spec", "src/laptop/requirements.txt", ".github/workflows/ear-app.yml"]
 
 jobs:
   build:
