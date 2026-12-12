@@ -63,6 +63,7 @@
   .btn:disabled { cursor: not-allowed; opacity: .55; }
   .btn.blackout { min-height: 58px; background: var(--red); color: #fff; font-size: 18px; letter-spacing: .04em; }
   .btn.blackout.on { background: #000; outline: 2px solid var(--red); }
+  .btn.calm[aria-pressed="true"] { border-color: #b9a7ff; background: rgba(110, 91, 168, 0.45); }
 
   /* centre: the live crowd */
   .crowd-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -259,6 +260,7 @@
     <section class="card controls">
       <h2>Controls</h2>
       <button class="btn blackout" id="blackout" type="button" disabled>Blackout</button>
+      <button class="btn secondary calm" id="calmToggle" type="button" aria-pressed="false" disabled>Calm mode: off</button>
       <button class="btn" id="startVote" type="button" disabled>Call for vote</button>
       <button class="btn secondary" id="manageVote" type="button">Manage vote options</button>
       <p class="status-line" id="voteStatus">Connecting to the show...</p>
@@ -858,6 +860,8 @@ $("startVote").onclick = startVote;
 $("blackout").onclick = () => send({ t: "blackout" });
 $("follow").onclick = () => send({ t: "tempo.follow" });
 $("calmOff").onclick = () => send({ t: "calm.set", on: false });
+// calm mode: phones fade gently on the beat instead of flashing (for people sensitive to flashing light)
+$("calmToggle").onclick = () => { const now = roomNow(); send({ t: "calm.set", on: !(now != null ? calmMode(now) : calmOn) }); };
 
 // ---------------------------------------------------------------- rendering
 function earState(now) {
@@ -893,6 +897,10 @@ function renderRoom(now) {
   b.disabled = !connected;
   b.classList.toggle("on", !!dark);
   b.textContent = dark ? `Blackout on · ${Math.ceil((dark.at + dark.dur - now) / 1000)} s left` : "Blackout";
+  const ct = $("calmToggle");
+  ct.disabled = !connected || !roomSeen;
+  ct.setAttribute("aria-pressed", String(calm));
+  ct.textContent = calm ? "Calm mode: on · tap to turn off" : "Calm mode: off · tap to turn on";
 }
 function renderVote(now) {
   const open = poll && poll.status !== "closed";

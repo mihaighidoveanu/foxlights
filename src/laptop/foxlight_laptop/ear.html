@@ -61,7 +61,7 @@
       <div class="hint">The sound desk's spare output goes into this laptop (an audio interface or the line-in). Watch the meter move with the music.</div></div>
     <div id="songBox" hidden><label>Test song<select id="song"></select></label>
       <div class="row"><label><input type="checkbox" id="playSong" checked> Play it through this laptop's speakers</label></div></div>
-    <button class="save" id="save">Save</button> <span class="hint" id="saved"></span>
+    <button class="save" id="save">Save and listen</button> <span class="hint" id="saved"></span>
   </details>
 </div>
 <script>
@@ -116,11 +116,16 @@ $("go").onclick = async () => {
   } catch (e) { $("msg").textContent = e.message; $("setup").open = true; }
   busy = false; poll();
 };
+// Save puts the settings to work at once: it (re)starts listening with them, so the lights show the result
 $("save").onclick = async () => {
+  if (busy) return; busy = true; clearTimeout(saveTimer); $("saved").textContent = ""; $("msg").textContent = "";
   try {
-    await post("/api/settings", form()); $("key").value = ""; await loadSetup();
-    $("saved").textContent = st && st.running ? "Saved. Press Stop, then Start, to use them." : "Saved.";
+    if (st && st.running) await post("/api/stop");
+    await post("/api/start", form());
+    await loadSetup();
+    $("saved").textContent = "Saved. Listening with these settings.";
   } catch (e) { $("saved").textContent = e.message; }
+  busy = false; poll();
 };
 // every change is kept right away, so nothing typed or picked is lost if the window closes
 let saveTimer = null;
@@ -130,7 +135,7 @@ function autosave() {
     try {
       await post("/api/settings", form());
       if ($("key").value.trim()) $("keyHint").textContent = "Key saved.";
-      $("saved").textContent = st && st.running ? "Saved. Press Stop, then Start, to use them." : "Saved.";
+      $("saved").textContent = st && st.running ? "Saved. Press Save to listen with them now." : "Saved.";
     } catch (e) { $("saved").textContent = e.message; }
   }, 600);
 }

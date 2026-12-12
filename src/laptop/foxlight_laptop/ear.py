@@ -40,11 +40,13 @@ REPO = HERE.parents[2]
 SETTINGS = Path(os.environ.get("FOXLIGHT_EAR_SETTINGS") or Path.home() / ".foxlight-ear.json")
 SONG_TYPES = {".mp3", ".ogg", ".wav", ".flac", ".m4a", ".aac"}
 READ_EVERY_S = 1.0
-FEEL_EVERY = 3
+LIGHT_EVERY_S = 2.0    # light mode, for laptops that need most of a second for one reading
+FEEL_EVERY = 8         # the mood AI every 8 s: the mood moves slowly, and this halves the load on modest laptops
 MIN_AUDIO_S = 4.0
 SILENT = 0.002         # below this level the input counts as silent
 DEFAULTS = {"server": "", "key": "", "source": "input", "deviceName": None, "song": None, "playSong": True, "autoStart": False}
 RECONNECT_S = 2.0      # how often a lost sound input or show link is tried again
+WARM_UP_S = 20.0       # the AI's first readings after Start are slow; don't blame the laptop for them
 ASK_AFTER_S = 60.0     # a missing sound input is only put to the crew after this long
 
 
@@ -115,22 +117,24 @@ class Source:
                 raise ValueError("Pick a test song first.")
             self.audio, self.label = load_mono(str(path)), path.name
             if self.settings.get("playSong"):
-                sd.play(self.audio, SR)
+                sd.play(self.audio, SR, loop=True)
             threading.Thread(target=self._play, daemon=True).start()
         else:
             self.label = self.settings.get("deviceName") or "the laptop's default input"
             self.open_input(refresh=False)
 
     def _play(self) -> None:
-        block, t0 = SR // 20, time.monotonic()
-        for i in range(0, len(self.audio), block):
-            if self.stopped.is_set():
-                return
-            target = t0 + (i + block) / SR
+        """Feed the test song in real time, over and over, so a demo keeps going (and the lights stay green)."""
+        block, t0, n = SR // 20, time.monotonic(), len(self.audio)
+        played = 0
+        while not self.stopped.is_set():
+            i = played % n
+            chunk = self.audio[i:i + block]
+            target = t0 + (played + len(chunk)) / SR
             time.sleep(max(0.0, target - time.monotonic()))
-            self.ring.push(self.audio[i:i + block], target)
+            self.ring.push(chunk, target)
             self.last_audio = target
-        self.done.set()
+            played += len(chunk)
 
     # ------------------------------------------------------------ the sound-desk input
     def open_input(self, refresh: bool = True) -> bool:
@@ -219,7 +223,7 @@ class Ear:
 
     def reset_state(self) -> None:
         self.state = {"show": "off", "showProblem": "", "keyRefused": False, "showLostAt": None, "sentAt": None,
-                      "grid": None, "mood": None, "thinkMs": None, "behind": 0, "label": "", "startedAt": None,
+                      "grid": None, "mood": None, "thinkMs": None, "behind": 0, "every": READ_EVERY_S, "label": "", "startedAt": None,
                       "songDone": False, "quietSince": None}
 
     # ------------------------------------------------------------ the AI models
@@ -351,9 +355,20 @@ class Ear:
         keeper, feelings, n = GridKeeper(), [], 0
         next_at = time.monotonic()
         while True:
-            next_at += READ_EVERY_S
+            # light mode: a laptop that needs most of each second to think reads every 2 s instead of
+            # falling behind (phones keep the beat between readings; only tempo changes show up a second later)
+            think, every = self.state["thinkMs"], self.state["every"]
+            if think is not None and not self.warming():
+                if every == READ_EVERY_S and think > 0.75 * READ_EVERY_S * 1000:
+                    every = LIGHT_EVERY_S
+                    print(f"This laptop needs {think} ms per reading: switching to light mode.", flush=True)
+                elif every == LIGHT_EVERY_S and think < 0.45 * READ_EVERY_S * 1000:
+                    every = READ_EVERY_S
+                    print("This laptop has room again: back to a reading every second.", flush=True)
+                self.state["every"] = every
+            next_at += every
             wait = next_at - time.monotonic()
-            if wait < 0:                    # fell behind: the laptop is too slow for one reading a second
+            if wait < 0:                    # fell behind: the laptop is too slow even for this pace
                 self.state["behind"] = min(10, self.state["behind"] + 1)
                 next_at = time.monotonic()
             else:
@@ -379,7 +394,8 @@ class Ear:
             mood = combine(read_mood(audio, SR), smooth_feelings(feelings))
             think = (time.monotonic() - t) * 1000
             prev = self.state["thinkMs"]
-            self.state.update(thinkMs=round(think if prev is None else 0.7 * prev + 0.3 * think),
+            # a slow average: the mood AI runs every few readings and its spikes alone don't mean the laptop is slow
+            self.state.update(thinkMs=round(think if prev is None else 0.9 * prev + 0.1 * think),
                               mood={"name": mood.mood, "palette": mood.palette, "picks": mood.showpieces},
                               grid={"bpm": round(grid.bpm, 2), "downbeat": grid.downbeat, "barKnown": grid.downbeat_known} if grid else None)
             link = self.link
@@ -402,6 +418,10 @@ class Ear:
                         pass
 
     # ------------------------------------------------------------ the three lights
+    def warming(self) -> bool:
+        st = self.state["startedAt"]
+        return st is not None and time.monotonic() - st < WARM_UP_S
+
     def health(self) -> dict:
         """Only what the crew can act on: the sound desk, the show connection, the laptop's speed.
         Each is {color: green|yellow|red|off, text, ask?} where ask means "needs a person"."""
@@ -437,7 +457,7 @@ class Ear:
         if st["show"] == "connected":
             show = {"color": "green", "text": "Connected to the show."}
         elif st["show"] == "unset":
-            show = {"color": "red", "ask": True, "text": "No show yet. Type the show's address and stage key in Settings, then press Stop and Start."}
+            show = {"color": "red", "ask": True, "text": "No show yet. Type the show's address and stage key in Settings, then press Save and listen."}
         elif st["keyRefused"]:
             show = {"color": "red", "ask": True, "text": "The show refused the stage key. Ask the organizer for the right key and type it in Settings."}
         else:
@@ -447,12 +467,18 @@ class Ear:
 
         # digital processing
         think, behind = st["thinkMs"], st["behind"]
+        warming, budget = self.warming(), st["every"] * 1000
+        light = st["every"] > READ_EVERY_S
         if think is None:
             proc = {"color": "green", "text": "Listening..."}
-        elif behind >= 3 or think > 1100:
+        elif warming:                   # the first readings are slow while the AI wakes up: not the laptop's fault
+            proc = {"color": "green", "text": "Warming up..."}
+        elif behind >= 3 or think > 1.1 * budget:
             proc = {"color": "red", "ask": True, "text": "This laptop is too slow: the lights may drift off the beat. Close other apps, or use a faster laptop."}
-        elif think > 600 or behind:
+        elif think > 0.85 * budget or behind >= 2:  # little to spare: one busy moment from falling behind
             proc = {"color": "yellow", "ask": True, "text": "This laptop is struggling. Close other apps, or use a faster laptop."}
+        elif light:
+            proc = {"color": "green", "text": "Keeping up in light mode: this laptop is a bit slow, so the AI reads every 2 s. A faster laptop follows tempo changes sooner."}
         else:
             proc = {"color": "green", "text": "Keeping up."}
         return {"sound": sound, "show": show, "processing": proc}
@@ -468,7 +494,8 @@ class Ear:
                 level = float(np.sqrt(np.mean(recent ** 2)))
         st = self.state
         return {"now": now, "running": self.running, "models": self.models, "error": self.error, "level": round(level, 4),
-                "health": self.health(), "grid": st["grid"], "mood": st["mood"], "songDone": st["songDone"]}
+                "health": self.health(), "grid": st["grid"], "mood": st["mood"], "songDone": st["songDone"],
+                "thinkMs": st["thinkMs"], "behind": st["behind"]}
 
 
 def apply(s: dict, body: dict) -> dict:
