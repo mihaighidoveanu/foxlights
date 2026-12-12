@@ -1,5 +1,6 @@
 import "./style.css";
 import { ClockSync } from "./clock-sync";
+import { isPhoneDevice } from "./device";
 
 if (window.location.pathname === "/stage" || window.location.pathname === "/stage/") {
   void import("./stage");
@@ -7,6 +8,8 @@ if (window.location.pathname === "/stage" || window.location.pathname === "/stag
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("App root not found");
+
+document.documentElement.dataset.deviceType = isPhoneDevice() ? "phone" : "desktop";
 
 type Column = "Left" | "Center" | "Right";
 type Row = "Front" | "Middle" | "Back";
@@ -83,6 +86,7 @@ const voterIdKey = "foxlight-voter-id";
 let pollTimer: number | undefined;
 let strobeTimer: number | undefined;
 let reconnectTimer: number | undefined;
+let readyTimer: number | undefined;
 
 function getVoterId() {
   let voterId = window.localStorage.getItem(voterIdKey);
@@ -100,22 +104,27 @@ function renderJoin() {
         <header class="brand">
           <img class="brand-mascot" src="/val.svg" alt="Val, the FoxLight mascot" />
           <div>
-            <p class="eyebrow">FoxLight</p>
+            <p class="eyebrow"><span class="brand-mark" aria-hidden="true">F</span>FoxLight</p>
             <h1 id="join-title">Turn your phone into a light</h1>
           </div>
         </header>
-
-        <p class="subtitle">Pick where you're standing. Your phone becomes one pixel of the show.</p>
-
+        ${document.documentElement.dataset.deviceType === "phone" ? "" : `<p class="subtitle">Pick where you're standing so your phone becomes one pixel of the show.</p>`}
+  
         <div class="picker" aria-label="Choose your seat zone">
           <div class="picker-heading">
             <span>Choose your spot</span>
-            <button class="text-button" id="skip-seat" type="button">Skip</button>
+            <button class="secondary-button" id="skip-seat" type="button">Skip</button>
           </div>
-
-          <div class="seat-grid" role="radiogroup" aria-label="Seat position">
-            ${(["Left", "Center", "Right"] as Column[]).map((column) =>
-              (["Front", "Middle", "Back"] as Row[]).map((row) => `
+          <p class="picker-hint">Tap a square. The mint dot shows your selected spot.</p>
+          <div class="seat-map">
+            <div class="seat-axis" aria-hidden="true">
+              <span>Front</span><span>Middle</span><span>Back</span>
+            </div>
+            <div class="seat-map-area">
+              <div class="stage-edge" aria-hidden="true"><span>STAGE</span></div>
+              <div class="seat-grid" role="radiogroup" aria-label="Seat position">
+                ${(["Front", "Middle", "Back"] as Row[]).map((row) =>
+                  (["Left", "Center", "Right"] as Column[]).map((column) => `
                 <button
                   class="seat ${state.column === column && state.row === row ? "selected" : ""}"
                   type="button"
@@ -125,39 +134,42 @@ function renderJoin() {
                   data-row="${row}"
                   aria-label="${column}, ${row}"
                 >
-                  ${column === "Center" && row === "Middle" ? '<span class="seat-dot"></span>' : ""}
+                  ${state.column === column && state.row === row ? '<span class="seat-dot" aria-hidden="true"></span>' : ""}
                 </button>
               `).join("")
-            ).join("")}
-          </div>
-
-          <div class="seat-labels" aria-hidden="true">
-            <span>Back</span><span>Middle</span><span>Front</span>
-          </div>
-          <div class="column-labels" aria-hidden="true">
-            <span>Left</span><span>Center</span><span>Right</span>
+                ).join("")}
+              </div>
+              <div class="column-labels" aria-hidden="true">
+                <span>Left</span><span>Center</span><span>Right</span>
+              </div>
+            </div>
           </div>
         </div>
 
-        <label class="calm-row">
-          <span>
-            <strong>Calm mode</strong>
-            <small>Soft fades, no flashing</small>
-          </span>
-          <input id="calm-toggle" type="checkbox" ${state.calm ? "checked" : ""} />
-          <span class="toggle" aria-hidden="true"></span>
-        </label>
+        <aside class="join-options">
+          <label class="calm-row ${state.calm ? "enabled" : ""}">
+            <span>
+              <strong>Calm mode <span class="calm-state">${state.calm ? "On" : "Off"}</span></strong>
+              <small>Soft fades, no flashing</small>
+            </span>
+            <input id="calm-toggle" type="checkbox" ${state.calm ? "checked" : ""} />
+            <span class="toggle" aria-hidden="true"></span>
+          </label>
 
-        <div class="notice">
-          <span class="notice-icon" aria-hidden="true">i</span>
-          <p>This show uses flashing lights. If you have photosensitive epilepsy or are sensitive to flashing, turn on Calm mode or skip this one.</p>
-        </div>
+          <div class="notice">
+            <span class="notice-icon" aria-hidden="true">i</span>
+            ${document.documentElement.dataset.deviceType === "phone" ?
+              `<p> FLASHING LIGHTS WARNING! If you are sensitive to flashing lights, turn on Calm mode or skip this one.</p>` 
+              : `<p>This show uses flashing lights. If you have photosensitive epilepsy or are sensitive to flashing, turn on Calm mode or skip this one.</p>`}
+            
+          </div>
 
-        <button class="join-button" id="join-button" type="button">
-          <span>Join the show</span>
-          <span aria-hidden="true">→</span>
-        </button>
-        ${state.error ? `<p class="join-error" role="alert">${escapeHtml(state.error)}</p>` : ""}
+          <button class="join-button" id="join-button" type="button">
+            <span>Join the show</span>
+            <span aria-hidden="true">→</span>
+          </button>
+          ${state.error ? `<p class="join-error" role="alert">${escapeHtml(state.error)}</p>` : ""}
+        </aside>
       </section>
     </main>
   `;
@@ -178,7 +190,7 @@ function renderJoin() {
 
   const calmToggle = document.querySelector<HTMLInputElement>("#calm-toggle");
   calmToggle?.addEventListener("change", () => {
-    state.calm = calmToggle.checked;
+    setCalmMode(calmToggle.checked);
   });
 
   document.querySelector("#join-button")?.addEventListener("click", joinShow);
@@ -217,24 +229,33 @@ async function joinShow() {
   state.phase = "poll";
   state.screen = "ready";
   renderReady();
-  window.setTimeout(() => {
-    state.screen = "show";
-    renderShow();
-  }, 900);
+  scheduleReadyTransition();
 }
 
 function renderReady() {
   app!.innerHTML = `
     <main class="ready-screen">
-      <img class="ready-mascot" src="/val.svg" alt="" />
-      <div class="ready-ring" aria-hidden="true">
-        <span>Pixel #${state.pixel}</span>
-      </div>
-      <h1>You're in!</h1>
-      <p>Keep this page open, screen on, brightness up.</p>
-      <p class="hold-copy">Hold your phone up when Val says so.</p>
+      ${renderShowMenu()}
+      <section class="ready-card">
+        <img class="ready-mascot" src="/val.svg" alt="" />
+        <div class="ready-ring" role="img" aria-label="Your assigned pixel ${state.pixel}">
+          <span>Your pixel</span>
+          <strong>#${state.pixel}</strong>
+        </div>
+        <h1>You're in!</h1>
+        <div class="ready-status">
+          <span class="connection-pill" role="status"><i class="connection-dot" aria-hidden="true"></i><span id="connection-label">Connected · Waiting for cue</span></span>
+          <span class="calm-status-pill">Calm mode: <span class="calm-state">${state.calm ? "On" : "Off"}</span></span>
+        </div>
+        <ul class="ready-tips">
+          <li><span aria-hidden="true">01</span>Keep this page open</li>
+          <li><span aria-hidden="true">02</span>Keep your screen bright</li>
+          <li><span aria-hidden="true">03</span>Hold it up when Val says so</li>
+        </ul>
+      </section>
     </main>
   `;
+  attachShowMenu();
 }
 
 function renderShow() {
@@ -245,25 +266,13 @@ function renderShow() {
       <button class="reopen-poll" id="reopen-poll" type="button" hidden>Vote now</button>
       <p class="phase-message" id="phase-message" role="status" aria-live="polite"></p>
       <button class="retry-poll" id="retry-poll" type="button" hidden>Retry</button>
-      <button class="menu-button" id="menu-button" type="button" aria-label="Open menu">•••</button>
-      <aside class="quick-menu" id="quick-menu" aria-label="Show menu" hidden>
-        <label class="menu-calm">
-          <span>Calm mode</span>
-          <input id="menu-calm" type="checkbox" ${state.calm ? "checked" : ""} />
-        </label>
-        <button id="leave-button" type="button">Leave show</button>
-      </aside>
+      <div class="show-topbar">${renderShowMenu()}</div>
     </main>
   `;
 
   startLightCanvas();
   updatePollUI();
-
-  const menuButton = document.querySelector("#menu-button");
-  const quickMenu = document.querySelector<HTMLElement>("#quick-menu");
-  menuButton?.addEventListener("click", () => {
-    if (quickMenu) quickMenu.hidden = !quickMenu.hidden;
-  });
+  attachShowMenu();
 
   document.querySelector("#reopen-poll")?.addEventListener("click", () => {
     state.pollVisible = true;
@@ -274,27 +283,166 @@ function renderShow() {
     void initializePoll();
   });
 
-  const menuCalm = document.querySelector<HTMLInputElement>("#menu-calm");
-  menuCalm?.addEventListener("change", () => {
-    state.calm = menuCalm.checked;
-  });
-
-  document.querySelector("#leave-button")?.addEventListener("click", () => {
-    window.clearInterval(pollTimer);
-    window.clearTimeout(strobeTimer);
-    window.clearTimeout(reconnectTimer);
-    reconnectTimer = undefined;
-    state.clockSync?.close();
-    state.roomSocket?.close();
-    state.clockSync = null;
-    state.roomSocket = null;
-    state.screen = "join";
-    document.documentElement.style.background = palette.night;
-    document.body.style.background = palette.night;
-    renderJoin();
-  });
-
   void initializePoll();
+}
+
+function renderShowMenu() {
+  return `
+    <button class="menu-button" id="menu-button" type="button" aria-label="Show options" title="Show options" aria-expanded="false">•••</button>
+    <aside class="quick-menu" id="quick-menu" aria-label="Show options" hidden>
+      <label class="menu-calm ${state.calm ? "enabled" : ""}">
+        <span>
+          <strong>Calm mode <small class="calm-state">${state.calm ? "On" : "Off"}</small></strong>
+          <small>Soft fades, no flashing</small>
+        </span>
+        <input id="menu-calm" type="checkbox" ${state.calm ? "checked" : ""} />
+        <span class="toggle" aria-hidden="true"></span>
+      </label>
+      <div class="menu-seat-picker">
+        <span class="menu-seat-title">Change your spot</span>
+        <div class="menu-seat-grid">
+          ${(["Front", "Middle", "Back"] as Row[]).map((row) =>
+            (["Left", "Center", "Right"] as Column[]).map((column) => `
+              <button
+                class="menu-seat-button ${state.column === column && state.row === row ? "selected" : ""}"
+                type="button"
+                data-menu-column="${column}"
+                data-menu-row="${row}"
+                aria-label="${column}, ${row}"
+                aria-pressed="${state.column === column && state.row === row}"
+              >${column}<small>${row}</small></button>
+            `).join("")
+          ).join("")}
+        </div>
+      </div>
+      <button id="leave-button" type="button">Leave show</button>
+    </aside>
+  `;
+}
+
+function attachShowMenu() {
+  const menuButton = document.querySelector<HTMLButtonElement>("#menu-button");
+  const quickMenu = document.querySelector<HTMLElement>("#quick-menu");
+  menuButton?.addEventListener("click", () => {
+    if (!quickMenu || !menuButton) return;
+    quickMenu.hidden = !quickMenu.hidden;
+    menuButton.setAttribute("aria-expanded", String(!quickMenu.hidden));
+    if (state.screen === "ready") {
+      if (quickMenu.hidden) scheduleReadyTransition();
+      else {
+        window.clearTimeout(readyTimer);
+        readyTimer = undefined;
+      }
+    }
+  });
+
+  const menuCalm = document.querySelector<HTMLInputElement>("#menu-calm");
+  menuCalm?.addEventListener("change", () => setCalmMode(menuCalm.checked));
+
+  document.querySelectorAll<HTMLButtonElement>("[data-menu-column]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const column = button.dataset.menuColumn as Column;
+      const row = button.dataset.menuRow as Row;
+      void changeSpot(column, row);
+    });
+  });
+
+  document.querySelector("#leave-button")?.addEventListener("click", leaveShow);
+}
+
+function scheduleReadyTransition() {
+  window.clearTimeout(readyTimer);
+  readyTimer = window.setTimeout(() => {
+    readyTimer = undefined;
+    if (state.screen !== "ready") return;
+    state.screen = "show";
+    renderShow();
+  }, 900);
+}
+
+function setCalmMode(enabled: boolean) {
+  state.calm = enabled;
+  document.querySelectorAll<HTMLInputElement>("#calm-toggle, #menu-calm").forEach((input) => {
+    input.checked = enabled;
+  });
+  document.querySelectorAll<HTMLElement>(".calm-row, .menu-calm").forEach((row) => {
+    row.classList.toggle("enabled", enabled);
+  });
+  document.querySelectorAll<HTMLElement>(".calm-state").forEach((label) => {
+    label.textContent = enabled ? "On" : "Off";
+  });
+}
+
+async function changeSpot(column: Column, row: Row) {
+  const menu = document.querySelector<HTMLElement>("#quick-menu");
+  const menuButton = document.querySelector<HTMLButtonElement>("#menu-button");
+  if (menu) menu.hidden = true;
+  menuButton?.setAttribute("aria-expanded", "false");
+  if (state.column === column && state.row === row) {
+    updateMenuSeatSelection();
+    if (state.screen === "ready") scheduleReadyTransition();
+    return;
+  }
+
+  state.column = column;
+  state.row = row;
+  const previousSocket = state.roomSocket;
+  state.clockSync?.close();
+  state.clockSync = null;
+  state.roomSocket = null;
+  previousSocket?.close();
+  updateReadyConnection(false);
+  updateMenuSeatSelection();
+
+  try {
+    await connectToRoom();
+    updateReadyConnection(true);
+    if (state.screen === "ready") {
+      renderReady();
+      scheduleReadyTransition();
+    } else {
+      updateMenuSeatSelection();
+      updatePollUI();
+    }
+  } catch (error) {
+    state.error = error instanceof Error ? error.message : "Could not update your spot.";
+    updateReadyConnection(false, state.error);
+    if (state.screen === "show") updatePollUI();
+    if (state.screen === "ready") scheduleReadyTransition();
+  }
+}
+
+function updateMenuSeatSelection() {
+  document.querySelectorAll<HTMLButtonElement>("[data-menu-column]").forEach((button) => {
+    const selected = button.dataset.menuColumn === state.column && button.dataset.menuRow === state.row;
+    button.classList.toggle("selected", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  });
+}
+
+function updateReadyConnection(connected: boolean, message?: string) {
+  const label = document.querySelector<HTMLElement>("#connection-label");
+  const dot = document.querySelector<HTMLElement>(".connection-dot");
+  if (label) label.textContent = message ?? (connected ? "Connected · Waiting for cue" : "Reconnecting…");
+  dot?.classList.toggle("offline", !connected);
+}
+
+function leaveShow() {
+  window.clearInterval(pollTimer);
+  window.clearTimeout(strobeTimer);
+  window.clearTimeout(reconnectTimer);
+  window.clearTimeout(readyTimer);
+  reconnectTimer = undefined;
+  readyTimer = undefined;
+  state.screen = "join";
+  state.clockSync?.close();
+  const socket = state.roomSocket;
+  state.clockSync = null;
+  state.roomSocket = null;
+  socket?.close();
+  document.documentElement.style.background = palette.night;
+  document.body.style.background = palette.night;
+  renderJoin();
 }
 
 async function connectToRoom() {
@@ -346,11 +494,12 @@ async function connectToRoom() {
     socket.addEventListener("message", onMessage);
   });
   socket.addEventListener("message", onRoomMessage);
-  socket.addEventListener("close", onRoomClose);
+  socket.addEventListener("close", () => onRoomClose(socket));
 
   try {
     await Promise.all([welcomed, clock.synchronize()]);
     state.error = "";
+    updateReadyConnection(true);
     if (state.screen === "show") updatePollUI();
   } catch (error) {
     clock.close();
@@ -377,12 +526,14 @@ function onRoomMessage(event: MessageEvent) {
   }
 }
 
-function onRoomClose() {
+function onRoomClose(socket: WebSocket) {
+  if (state.roomSocket !== socket) return;
   state.clockSync?.close();
-  if (state.roomSocket?.readyState === WebSocket.CLOSED) {
+  if (socket.readyState === WebSocket.CLOSED) {
     state.roomSocket = null;
     if (state.screen !== "join") {
       state.error = "Connection lost. Reconnecting…";
+      updateReadyConnection(false);
       updatePollUI();
     }
     scheduleRoomReconnect();
@@ -432,19 +583,31 @@ function renderPoll() {
       <div class="poll-topline">
         <img src="/val.svg" alt="" />
         <div>
-          <span>Val asks · ${votingOpen ? "Vote for the strobe" : "Closing"}</span>
+          <span class="poll-eyebrow"><i class="live-dot" aria-hidden="true"></i>Val asks · ${votingOpen ? "Vote for the strobe" : "Closing"}</span>
           <h2 id="poll-title">${escapeHtml(poll.question)}</h2>
         </div>
-        <time id="poll-countdown">${Math.ceil(remainingMs / 1000)}s</time>
+        <time
+          class="poll-timer"
+          id="poll-countdown"
+          aria-label="${Math.ceil(remainingMs / 1000)} seconds remaining"
+          style="--timer-progress:${Math.max(0, Math.min(100, (remainingMs / 15_000) * 100))}%"
+        ><span id="poll-countdown-value">${Math.ceil(remainingMs / 1000)}s</span></time>
       </div>
       <div class="poll-options">
         ${poll.options.map((option, index) => {
           const count = poll.counts[index] ?? 0;
           const percent = total === 0 ? 0 : Math.round((count / total) * 100);
+          const selected = poll.myVoteIndex === index;
           return `
-            <button class="poll-option ${poll.myVoteIndex === index ? "selected" : ""}" type="button" data-option="${index}" ${!votingOpen || state.voteBusy ? "disabled" : ""}>
+            <button class="poll-option ${selected ? "selected" : ""}" type="button" data-option="${index}" aria-pressed="${selected}" style="--option-color:${option.color}" ${!votingOpen || state.voteBusy ? "disabled" : ""}>
               <span class="option-fill" style="width:${percent}%; background:${option.color}"></span>
-              <span class="option-label">${escapeHtml(option.label)}</span>
+              <span class="option-copy">
+                <span class="option-label">${escapeHtml(option.label)}</span>
+                <span class="sequence-swatches" aria-hidden="true">
+                  ${option.strobeOrder.map((colorIndex) => `<i style="--swatch-color:${strobeColorHex(colorIndex)}"></i>`).join("")}
+                </span>
+              </span>
+              <span class="vote-check" aria-hidden="true">${selected ? "✓" : ""}</span>
               <strong>${percent}%</strong>
             </button>
           `;
@@ -463,20 +626,26 @@ function updatePollUI() {
   root.innerHTML = state.phase === "poll" && state.poll && state.pollVisible ? renderPoll() : "";
 
   const reopenButton = document.querySelector<HTMLButtonElement>("#reopen-poll");
+  const savedVote = state.phase === "poll"
+    && state.poll !== null
+    && !state.pollVisible
+    && state.poll.myVoteIndex !== null;
   if (reopenButton) {
     reopenButton.hidden = state.phase !== "poll" || state.pollVisible;
     reopenButton.textContent = state.poll?.myVoteIndex === null ? "Show voting" : "Vote again";
+    reopenButton.classList.toggle("has-vote", savedVote);
   }
 
   const phaseMessage = document.querySelector<HTMLElement>("#phase-message");
   if (phaseMessage) {
+    phaseMessage.classList.toggle("is-vote-saved", savedVote);
     if (state.phase === "loading") phaseMessage.textContent = "Preparing the next vote…";
     else if (state.phase === "strobe") phaseMessage.textContent = `The crowd chose ${state.winnerLabel}`;
     else if (state.phase === "error") phaseMessage.textContent = state.error;
     else if (state.error) phaseMessage.textContent = state.error;
     else phaseMessage.textContent = state.pollVisible
       ? ""
-      : state.poll?.myVoteIndex === null ? "Voting is open." : "Your vote is saved. You can change it before the poll closes.";
+      : state.poll?.myVoteIndex === null ? "Voting is open." : "Your vote is saved";
   }
 
   const retryButton = document.querySelector<HTMLButtonElement>("#retry-poll");
@@ -593,10 +762,13 @@ async function refreshPollStatus() {
 }
 
 function updatePollCountdown() {
-  const countdown = document.querySelector<HTMLElement>("#poll-countdown");
-  if (!countdown || !state.poll) return;
+  const timer = document.querySelector<HTMLElement>("#poll-countdown");
+  const countdown = document.querySelector<HTMLElement>("#poll-countdown-value");
+  if (!timer || !countdown || !state.poll) return;
   const remainingMs = Math.max(0, state.poll.remainingMs - (performance.now() - state.poll.receivedAt));
   countdown.textContent = `${Math.ceil(remainingMs / 1000)}s`;
+  timer.setAttribute("aria-label", `${Math.ceil(remainingMs / 1000)} seconds remaining`);
+  timer.style.setProperty("--timer-progress", `${Math.max(0, Math.min(100, (remainingMs / 15_000) * 100))}%`);
 }
 
 function startStrobe(poll: PollData) {
@@ -691,6 +863,12 @@ async function readPollResponse(response: Response): Promise<PollData> {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function strobeColorHex(index: number) {
+  const color = strobeColors[index];
+  if (!color) return palette.mint;
+  return `#${[color.r, color.g, color.b].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
 
 function escapeHtml(value: string) {
