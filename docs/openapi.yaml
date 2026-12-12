@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Foxlight API
-  version: 0.5.0
+  version: 0.6.0
   description: |
     REST interface between the Foxlight frontend (fan and operator pages) and the backend.
     All times are milliseconds on the server's room clock (0 when the server starts).
@@ -475,6 +475,86 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
 
+  /api/organizer/showpieces/{id}/approve:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [Organizer]
+      summary: Approve a brand's showpiece, so the AI may offer it in votes (switches it on)
+      security: [{ organizerKey: [] }]
+      responses:
+        "200": { description: Approved, content: { application/json: { schema: { $ref: "#/components/schemas/Showpiece" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/organizer/brands:
+    get:
+      tags: [Organizer]
+      summary: Brands invited to design showpieces, with their private link key and how many patterns wait for approval
+      security: [{ organizerKey: [] }]
+      responses:
+        "200": { description: Brands, content: { application/json: { schema: { type: object, properties: { brands: { type: array, items: { $ref: "#/components/schemas/Brand" } } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [Organizer]
+      summary: Invite a brand; its page is /brand?key=<key>
+      security: [{ organizerKey: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 32 } } } } } }
+      responses:
+        "201": { description: Invited, content: { application/json: { schema: { $ref: "#/components/schemas/Brand" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/organizer/brands/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    delete:
+      tags: [Organizer]
+      summary: Remove a brand; its link stops working, its waiting patterns are dropped, approved ones stay
+      security: [{ organizerKey: [] }]
+      responses:
+        "200": { description: Removed }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/brand:
+    get:
+      tags: [Brand]
+      summary: The brand this link belongs to, and its own showpieces with their approval status
+      security: [{ brandKey: [] }]
+      responses:
+        "200": { description: The brand, content: { application/json: { schema: { type: object, properties: { brand: { type: object, properties: { id: { type: string }, name: { type: string } } }, showpieces: { type: array, items: { $ref: "#/components/schemas/Showpiece" } } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/brand/showpieces:
+    post:
+      tags: [Brand]
+      summary: Send a new showpiece for approval (at most five per brand); it stays off until approved
+      security: [{ brandKey: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Showpiece" } } } }
+      responses:
+        "201": { description: Waiting for approval, content: { application/json: { schema: { $ref: "#/components/schemas/Showpiece" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/brand/showpieces/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    put:
+      tags: [Brand]
+      summary: Change one of the brand's own showpieces; it goes back to waiting for approval
+      security: [{ brandKey: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Showpiece" } } } }
+      responses:
+        "200": { description: Waiting for approval, content: { application/json: { schema: { $ref: "#/components/schemas/Showpiece" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [Brand]
+      summary: Take back one of the brand's own showpieces
+      security: [{ brandKey: [] }]
+      responses:
+        "200": { description: Removed }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
   /api/organizer/votes:
     post:
       tags: [Organizer]
@@ -489,6 +569,7 @@ components:
   securitySchemes:
     stageKey: { type: apiKey, in: header, name: X-Stage-Key }
     organizerKey: { type: apiKey, in: header, name: X-Organizer-Key }
+    brandKey: { type: apiKey, in: header, name: X-Brand-Key, description: "The key in the brand's private link, /brand?key=..." }
 
   responses:
     Error:
@@ -554,7 +635,31 @@ components:
         brightness: { type: number, minimum: 0.2, maximum: 1 }
         energy: { type: number, minimum: 0, maximum: 1, description: The music it suits, from calm (0) to intense (1) }
         feel: { type: string, nullable: true, enum: [joyful, epic, dark, calm, tender, null] }
-        on: { type: boolean, description: Whether the AI may offer it in votes }
+        on: { type: boolean, description: Whether the AI may offer it in votes (a brand's showpiece only once approved) }
+        brand: { type: string, nullable: true, readOnly: true, description: "The brand that designed it; fans see by <brand> on its vote option" }
+        status: { enum: [approved, pending], readOnly: true, description: A brand's showpiece is pending until the organizer approves it }
+        moves:
+          type: array
+          minItems: 1
+          maxItems: 24
+          description: "Optional: a crowd pattern that moves across the venue. Each area lights as a move passes its map point; colors are then the moves' colours. Positions are 0-1 across the crowd (x, from its left) and from the stage (y = 0) to the back; times are in beats, up to 32."
+          items:
+            type: object
+            required: [color, at, size, trail, path]
+            properties:
+              color: { type: string, pattern: "^#[0-9A-Fa-f]{6}$" }
+              at: { type: number, minimum: 0, maximum: 32, description: Beat the move starts on }
+              size: { type: number, minimum: 0.05, maximum: 0.6, description: Radius of its light, as a share of the crowd }
+              trail: { type: number, minimum: 0, maximum: 4, description: Beats its light takes to fade behind it }
+              path: { type: array, minItems: 1, maxItems: 240, description: "One point = a burst", items: { type: object, properties: { t: { type: number }, x: { type: number }, y: { type: number } } } }
+    Brand:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        key: { type: string, description: Goes in the brand's private link }
+        waiting: { type: integer }
+        approved: { type: integer }
     Error:
       type: object
       required: [error]
@@ -698,6 +803,7 @@ components:
               id: { enum: [fireworks, ocean, lighters] }
               speed: { type: number, minimum: 0, maximum: 1 }
               intensity: { type: number, minimum: 0, maximum: 1 }
+              brand: { type: string, description: "Only on a brand's showpiece: fans see by <brand> under it" }
         counts: { type: array, items: { type: integer } }
         closesAt: { type: number, description: Same as locksAt }
         locksAt: { type: number, description: After this, votes are final }

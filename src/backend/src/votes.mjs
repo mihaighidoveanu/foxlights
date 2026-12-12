@@ -39,6 +39,7 @@ function optionFrom(s) {
     speed: speedOf(s.beats),
     intensity: s.brightness,
     strobeOrder: [0, 1, 2],
+    ...(s.brand ? { brand: s.brand } : {}),
   };
 }
 
@@ -95,7 +96,7 @@ export function createVotes({ now, settings, music, nextPhraseAtOrAfter, phraseM
       at: poll.playsAt,
       dur: phraseMs(poll.playsAt),
       // as designed in the organizer's pattern designer: colours take turns, one per pulse
-      p: { showpiece: true, label: winner.label, color: winner.color, ...(winner.colors.length > 1 ? { colors: [...winner.colors] } : {}), speed: winner.speed, intensity: winner.intensity },
+      p: { showpiece: true, label: winner.label, color: winner.color, ...(winner.colors.length > 1 ? { colors: [...winner.colors] } : {}), speed: winner.speed, intensity: winner.intensity, ...(winner.brand ? { brand: winner.brand } : {}) },
     });
     phase = "idle";
   }

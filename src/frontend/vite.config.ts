@@ -5,8 +5,9 @@ const page = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 
 export default defineConfig({
   build: {
-    // two pages: the fan app (with /stage) and the organizer view (/organizer -> /organizer.html)
-    rollupOptions: { input: { main: page("index.html"), organizer: page("organizer.html") } },
+    // three pages: the fan app (with /stage), the organizer view (/organizer -> /organizer.html)
+    // and the brand page (/brand?key=... -> /brand.html)
+    rollupOptions: { input: { main: page("index.html"), organizer: page("organizer.html"), brand: page("brand.html") } },
   },
   server: {
     proxy: {

@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>FoxLights - Design your showpiece</title>
+<style>
+  /* the organizer view's look, kept here so the fan app's own styles stay out */
+  :root {
+    --night: #1e1b2e; --card: rgba(58, 47, 91, 0.74); --card-line: rgba(245, 240, 255, 0.11); --inset: #1e1b2e;
+    --text: #f5f0ff; --dim: #b8aecf; --mint: #7cf5c4; --line: rgba(245, 240, 255, 0.14); --bad: #ff8f9c; --warn: #ffd27a;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  .same { display: grid; gap: 14px; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    color: var(--text); font: 15px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: radial-gradient(circle at 5% 0%, rgba(111, 211, 255, 0.1), transparent 30rem), var(--night);
+    min-height: 100dvh;
+  }
+  button, input, select { font: inherit; }
+  button { cursor: pointer; }
+  h2 { margin: 0; font-size: 20px; }
+  .screen { padding: 24px; }
+  .header { max-width: 1440px; margin: 0 auto 20px; }
+  .eyebrow { margin: 0 0 4px; color: var(--mint); font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+  .header h1 { margin: 0; font-size: clamp(26px, 4vw, 42px); }
+  .intro { color: var(--dim); max-width: 760px; margin: 8px 0 0; }
+  .card { border: 1px solid var(--card-line); border-radius: 20px; padding: 18px; background: var(--card); box-shadow: 0 18px 48px rgba(12, 9, 28, 0.2); min-width: 0; }
+  .muted, .note { color: var(--dim); font-size: 13px; }
+  .note { margin: 6px 0 0; }
+  .btn { min-height: 44px; border: 0; border-radius: 10px; padding: 0 12px; background: var(--mint); color: var(--night); font-weight: 850; }
+  .btn.secondary { min-height: 38px; border: 1px solid rgba(245, 240, 255, 0.24); background: rgba(30, 27, 46, 0.56); color: var(--text); font-weight: 700; }
+  .btn:disabled { cursor: not-allowed; opacity: .55; }
+
+  .designer { display: grid; grid-template-columns: minmax(220px, 270px) minmax(360px, 1fr) minmax(220px, 260px); gap: 16px; max-width: 1440px; margin: 0 auto; align-items: start; }
+  .piece { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 14px; padding: 10px; margin: 8px 0; background: rgba(30, 27, 46, .4); color: var(--text); }
+  .piece.sel { border-color: var(--mint); }
+  .piece .ico { font-size: 24px; text-align: center; }
+  .piece .nm { font-weight: 800; }
+  .piece .sub2 { color: var(--dim); font-size: 12px; }
+  .piece .chips { display: flex; gap: 3px; justify-content: flex-end; }
+  .piece .chips i { width: 14px; height: 14px; border-radius: 50%; display: inline-block; border: 1px solid #fff3; }
+  .tag-on { font-size: 11px; color: var(--mint); font-weight: 800; }
+  .tag-wait { font-size: 11px; color: var(--warn); font-weight: 800; }
+  .form { display: grid; gap: 14px; }
+  .form label { display: grid; gap: 6px; font-size: 13px; font-weight: 750; color: #dcd4ef; }
+  .form .hint2 { font-weight: 500; color: var(--dim); font-size: 12px; }
+  .form input[type=text], .form select { width: 100%; min-width: 0; min-height: 42px; border: 1px solid rgba(245, 240, 255, 0.18); border-radius: 10px; padding: 0 10px; background: var(--inset); color: var(--text); }
+  .form input[type=range] { width: 100%; accent-color: var(--mint); }
+  .form .ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--dim); font-weight: 500; }
+  .form .two { display: grid; grid-template-columns: 1fr 110px; gap: 12px; }
+  .colours { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .colours .c { position: relative; }
+  .colours input[type=color] { width: 54px; height: 44px; border: 1px solid rgba(245, 240, 255, 0.18); border-radius: 10px; background: var(--inset); padding: 3px; }
+  .colours .x { position: absolute; top: -7px; right: -7px; width: 20px; height: 20px; min-height: 0; border-radius: 50%; border: 0; padding: 0; background: #000c; color: #fff; font-size: 12px; line-height: 20px; }
+  .form .actions { display: flex; gap: 8px; justify-content: space-between; }
+  #dStatus { min-height: 18px; margin: 0; }
+  #dStatus.bad { color: var(--bad); }
+
+  .phone-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; }
+  .phone-card h2 { align-self: flex-start; }
+  .phone { width: 180px; height: 340px; border-radius: 32px; border: 7px solid #0c0b10; background: #000; position: relative; overflow: hidden; box-shadow: 0 10px 40px #0008; }
+  .phone #dScreen { position: absolute; inset: 0; }
+  .phone .notch { position: absolute; top: 8px; left: 50%; width: 58px; height: 15px; margin-left: -29px; background: #0c0b10; border-radius: 10px; }
+  .phone .cap { position: absolute; left: 0; right: 0; bottom: 16px; text-align: center; color: #fff; font-size: 12px; text-shadow: 0 1px 4px #000c; padding: 0 8px; }
+  .vote-look { width: 100%; text-align: left; }
+  .vote-look .q { font-weight: 700; font-size: 13px; margin: 0 0 6px; }
+  .vote-look .po { border: 1px solid var(--line); border-left: 6px solid var(--c, #fff); border-radius: 12px; padding: 8px 10px; margin: 6px 0; background: rgba(30, 27, 46, .5); }
+  .vote-look .po b { display: block; }
+  .vote-look .po small { color: var(--dim); }
+  .says { font-size: 14px; text-align: left; margin: 0; }
+  @media (max-width: 1100px) { .designer { grid-template-columns: 1fr 1fr; } .designer > :first-child { grid-column: 1 / -1; } }
+  @media (max-width: 700px) { .designer { grid-template-columns: 1fr; } .screen { padding: 14px; } }
+  .kind { display: flex; gap: 6px; flex-wrap: wrap; }
+  .kind button { flex: 1 1 160px; min-height: 40px; border-radius: 10px; border: 1px solid rgba(245, 240, 255, 0.24); background: rgba(30, 27, 46, 0.56); color: var(--text); font-weight: 750; }
+  .kind button.on { border-color: var(--mint); background: rgba(124, 245, 196, .12); }
+  .patt { display: grid; gap: 12px; }
+  .patt .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+  .patt .row > label { flex: 1 1 150px; }
+  .patt input[type=number] { width: 100%; min-height: 42px; border: 1px solid rgba(245, 240, 255, 0.18); border-radius: 10px; padding: 0 10px; background: var(--inset); color: var(--text); }
+  .gridwrap { position: relative; }
+  #grid { width: 100%; display: block; border-radius: 12px; background: #0d0b16; touch-action: none; cursor: crosshair; }
+  .rec { position: absolute; top: 10px; right: 10px; background: #000b; color: #fff; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 800; display: none; }
+  .rec.on { display: block; }
+  .rec i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #ff5a6a; margin-right: 6px; }
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; }
+  .moves { display: grid; gap: 6px; }
+  .mv { display: grid; grid-template-columns: 40px 1fr 92px 90px 34px; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 12px; padding: 8px; background: rgba(30, 27, 46, .4); font-size: 13px; }
+  .mv input[type=color] { width: 40px; height: 32px; border: 0; background: none; padding: 0; }
+  .mv select, .mv input[type=number] { min-height: 32px; border-radius: 8px; border: 1px solid rgba(245, 240, 255, 0.18); background: var(--inset); color: var(--text); padding: 0 6px; width: 100%; }
+  .mv .x { min-height: 32px; border-radius: 8px; border: 1px solid rgba(245, 240, 255, 0.24); background: none; color: var(--text); }
+  .mv .what { color: var(--dim); }
+  .mv .what b { color: var(--text); }
+  .timeline { position: relative; height: 0; border-top: 1px solid var(--line); margin-top: 4px; }
+  .tl { position: relative; border-radius: 10px; background: rgba(30, 27, 46, .5); border: 1px solid var(--line); padding: 6px 0; }
+  .tl .bar { position: relative; height: 12px; margin: 4px 8px; }
+  .tl .bar span { position: absolute; top: 0; bottom: 0; border-radius: 6px; }
+  .tl .head { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: .7; }
+  @media (max-width: 700px) { .mv { grid-template-columns: 40px 1fr 34px; } .mv .hide-sm { display: none; } }
+  .gone { max-width: 460px; margin: 12vh auto; text-align: center; }
+</style>
+</head>
+<body>
+<div id="gone" class="card gone" hidden>
+  <p class="eyebrow">FoxLights</p>
+  <h1 style="margin:0 0 8px">This link doesn't work</h1>
+  <p class="muted" id="goneWhy">It may have been removed. Ask the organizer for a new link.</p>
+</div>
+
+<main class="screen" id="app" hidden>
+  <header class="header">
+    <p class="eyebrow">FoxLights · For brands</p>
+    <h1 id="title">Design your showpiece</h1>
+    <p class="intro">A showpiece is a moment where the whole crowd lights up together: a wave rolling back from the stage, fireworks bursting across the audience, or every phone pulsing in your colours. Design yours here. The organizer checks it first; once approved, the crowd can pick it in a vote when the music suits it, and they see your brand's name under it.</p>
+  </header>
+  <section class="designer">
+    <aside class="card">
+      <h2>Your showpieces</h2>
+      <p class="note">Up to five. A change goes back to the organizer for approval.</p>
+      <div id="pieceList"></div>
+      <button class="btn secondary" id="newPiece" type="button" style="width:100%">+ New showpiece</button>
+    </aside>
+    <section class="card">
+      <h2 id="editTitle">New showpiece</h2>
+      <p class="note" style="margin-bottom:14px">What every phone does while it plays, and what music it suits.</p>
+      <form class="form" id="pieceForm" autocomplete="off">
+        <div class="two">
+          <label>Name<input type="text" id="dLabel" maxlength="24" required></label>
+          <label>Icon<input type="text" id="dIcon" maxlength="8" placeholder="emoji"></label>
+        </div>
+        <div class="kind" role="group" aria-label="Kind of showpiece">
+          <button type="button" id="kMove" class="on">Moves across the crowd</button>
+          <button type="button" id="kSame">Same on every phone</button>
+        </div>
+        <div class="patt" id="pattBox">
+          <div class="row">
+            <label>Venue size
+              <select id="vSize"></select>
+            </label>
+            <label id="cellBox">Phones can tell apart
+              <select id="vCell">
+                <option value="10">10 m (open field, clear sky)</option>
+                <option value="20">20 m</option>
+                <option value="30" selected>30 m (usual in a crowd)</option>
+                <option value="50">50 m (between buildings)</option>
+              </select>
+            </label>
+          </div>
+          <div class="row" id="customBox" hidden>
+            <label>Width (m)<input type="number" id="vW" min="5" max="3000" value="120"></label>
+            <label>Depth from the stage (m)<input type="number" id="vD" min="5" max="3000" value="90"></label>
+          </div>
+          <p class="note" id="gridNote" style="margin:0"></p>
+          <div class="gridwrap"><canvas id="grid" width="640" height="420" aria-label="The crowd, stage at the top. Click and drag to record a move; click to drop a burst."></canvas><span class="rec" id="recTag"><i></i><span id="recTxt">Recording</span></span></div>
+          <p class="note" style="margin:0">Click and drag across the crowd to record a move: the light follows your mouse, in time with the beat. A click without dragging drops a burst, like a firework.</p>
+          <div class="row">
+            <label>Next move
+              <select id="nWhen">
+                <option value="after">Plays after the last move (in sequence)</option>
+                <option value="with">Plays together with the last move (stacked)</option>
+                <option value="start">Starts at the very beginning</option>
+              </select>
+            </label>
+            <label style="flex:0 0 70px">Colour<input type="color" id="nColor" value="#E4002B" style="width:100%;height:42px;border:1px solid rgba(245,240,255,.18);border-radius:10px;background:var(--inset);padding:3px"></label>
+            <label>Size
+              <select id="nSize"><option value="0.12">Small</option><option value="0.22" selected>Medium</option><option value="0.35">Large</option><option value="0.55">Huge</option></select>
+            </label>
+            <label>Trail
+              <select id="nTrail"><option value="0">None</option><option value="1" selected>1 beat</option><option value="2">2 beats</option><option value="4">4 beats</option></select>
+            </label>
+          </div>
+          <div class="presets"><span class="note" style="margin:0;align-self:center">Or start from:</span>
+            <button type="button" class="btn secondary" data-preset="wave">Wave from the stage</button>
+            <button type="button" class="btn secondary" data-preset="sweep">Sweep left to right</button>
+            <button type="button" class="btn secondary" data-preset="fireworks">Three fireworks</button>
+            <button type="button" class="btn secondary" data-preset="ripple">Ripple from the centre</button>
+          </div>
+          <div class="tl" id="timeline"></div>
+          <div class="moves" id="moveList"></div>
+          <div class="row" style="justify-content:space-between">
+            <span class="note" id="lenNote" style="margin:0"></span>
+            <span style="display:flex;gap:8px"><button type="button" class="btn secondary" id="playBtn">Pause</button><button type="button" class="btn secondary" id="clearBtn">Clear all moves</button></span>
+          </div>
+        </div>
+        <div id="sameBox" class="same" hidden>
+          <label>Colours <span class="hint2">Up to three, for example your brand colours. They take turns, one per pulse.</span>
+            <span class="colours" id="dColours"></span>
+          </label>
+          <label>Rhythm
+            <select id="dBeats">
+              <option value="1">A pulse on every beat</option>
+              <option value="2">A pulse every 2 beats</option>
+              <option value="4">A pulse every 4 beats (once a bar)</option>
+            </select>
+          </label>
+        </div>
+        <label>Brightness <span class="hint2" id="dBrightTxt"></span>
+          <input type="range" id="dBright" min="0.2" max="1" step="0.05">
+        </label>
+        <label>Suits music that is <span class="hint2" id="dEnergyTxt"></span>
+          <input type="range" id="dEnergy" min="0" max="1" step="0.05">
+          <span class="ends"><span>calm</span><span>intense</span></span>
+        </label>
+        <label>And that feels
+          <select id="dFeel">
+            <option value="">Any feeling</option>
+            <option value="joyful">Joyful</option>
+            <option value="epic">Epic</option>
+            <option value="dark">Dark</option>
+            <option value="calm">Calm</option>
+            <option value="tender">Tender</option>
+          </select>
+        </label>
+        <p class="note" id="dStatus"></p>
+        <div class="actions">
+          <button class="btn secondary" id="dDelete" type="button">Remove</button>
+          <button class="btn" id="dSave" type="submit">Send to the organizer</button>
+        </div>
+      </form>
+    </section>
+    <aside class="card phone-card">
+      <h2>One fan, mid-crowd</h2>
+      <div class="phone"><div id="dScreen"></div><div class="notch"></div><div class="cap" id="dCap"></div></div>
+      <div class="vote-look">
+        <p class="q">In a vote, fans see:</p>
+        <div class="po" id="voteLook"></div>
+      </div>
+      <p class="says" id="dSays"></p>
+    </aside>
+  </section>
+</main>
+
+<script type="module">
+import { lightAt, lengthOf, MAX_BEATS } from "../backend/src/patterns.mjs";
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const KEY = new URLSearchParams(location.search).get("key") || "";
+const RHYTHM = { 1: "every beat", 2: "every 2 beats", 4: "every 4 beats" };
+const BPM = 120, BEAT_MS = 60000 / BPM; // the preview's steady beat
+const energyWord = e => e < 0.2 ? "calm" : e < 0.4 ? "fairly calm" : e < 0.6 ? "in between" : e < 0.8 ? "lively" : "intense";
+const BLANK = { id: null, label: "", icon: "✨", colors: ["#E4002B", "#FFFFFF"], beats: 2, brightness: 0.9, energy: 0.6, feel: null, moves: [] };
+const fresh = () => ({ ...BLANK, colors: [...BLANK.colors], moves: [] });
+let brand = null, pieces = [], draft = fresh(), dirty = false;
+
+// ------------------------------------------------------------------ server
+async function api(path, body, method = "GET") {
+  const r = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-Brand-Key": KEY }, body: body === undefined ? undefined : JSON.stringify(body) });
+  let j = null; try { j = await r.json(); } catch {}
+  return [r.status, j];
+}
+function gone() { $("app").hidden = true; $("gone").hidden = false; }
+async function load() {
+  const [code, body] = await api("/api/brand").catch(() => [0, null]);
+  if (code === 401) return gone();
+  if (code !== 200 || !body) return;
+  const first = !brand;
+  brand = body.brand; pieces = body.showpieces;
+  $("app").hidden = false;
+  $("title").textContent = `${brand.name}: design your showpiece`;
+  document.title = `FoxLights - ${brand.name}`;
+  renderList();
+  if (first) { if (pieces.length) pick(pieces[0].id); else fillForm(); }
+}
+
+// ------------------------------------------------------------------ venue grid: venue size divided by how far apart phones can be told
+// the same demo venues and rounding as the organizer's venue library
+const VENUES = [
+  { id: "hackstage", name: "Hackstage hall (indoors, 3 × 3 areas)", rows: 3, cols: 3 },
+  { id: "arena", name: "Arena Națională pitch (68 × 100 m)", widthM: 68, depthM: 100 },
+  { id: "piata", name: "Piața Constituției (180 × 150 m)", widthM: 180, depthM: 150 },
+  { id: "festival", name: "Open-air festival field (330 × 270 m)", widthM: 330, depthM: 270 },
+  { id: "custom", name: "Another size…" },
+];
+let eventVenue = null; // the venue the organizer has in use, when the server says
+$("vSize").innerHTML = VENUES.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join("");
+$("vSize").value = "festival"; // a big open-air crowd shows patterns best
+fetch("/api/venue").then(r => r.json()).then(b => {
+  const v = b && b.venue;
+  if (v && Number.isInteger(v.rows) && Number.isInteger(v.cols)) {
+    eventVenue = v;
+    $("vSize").insertAdjacentHTML("afterbegin", `<option value="event">This event: ${esc(v.name || "venue")} (${v.rows} × ${v.cols} squares)</option>`);
+    if (v.rows * v.cols > 9) { $("vSize").value = "event"; venueChanged(); }
+  }
+}).catch(() => {});
+const clampN = n => Math.max(1, Math.min(20, n));
+function grid() {
+  const id = $("vSize").value, cellM = Number($("vCell").value);
+  if (id === "event" && eventVenue) return { rows: eventVenue.rows, cols: eventVenue.cols, widthM: eventVenue.place?.widthM, depthM: eventVenue.place?.depthM, cellM: eventVenue.cellM ?? null, event: true };
+  const v = VENUES.find(x => x.id === id) || VENUES[2];
+  if (v.rows) return { rows: v.rows, cols: v.cols, cellM: null };
+  const widthM = v.id === "custom" ? Number($("vW").value) || 100 : v.widthM, depthM = v.id === "custom" ? Number($("vD").value) || 80 : v.depthM;
+  return { rows: clampN(Math.round(depthM / cellM)), cols: clampN(Math.round(widthM / cellM)), widthM, depthM, cellM };
+}
+function venueChanged() {
+  const g = grid(), id = $("vSize").value;
+  $("customBox").hidden = id !== "custom";
+  $("cellBox").hidden = g.cellM === null || g.event;
+  $("gridNote").textContent = g.cellM
+    ? `${g.widthM} × ${g.depthM} m, with phones told apart every ${g.cellM} m, gives ${g.rows} rows × ${g.cols} columns. Each square lights as one.`
+    : `Indoors, location can't tell rows apart, so fans pick one of ${g.rows * g.cols} areas themselves. Each square lights as one.`;
+  sizeCanvas();
+}
+["vSize", "vCell", "vW", "vD"].forEach(id => $(id).onchange = $(id).oninput = venueChanged);
+
+// ------------------------------------------------------------------ canvas: stage on top, the crowd's squares under it
+const cv = $("grid"), ctx = cv.getContext("2d");
+const STAGE_H = 34;
+function sizeCanvas() {
+  const g = grid(), w = cv.clientWidth || 640;
+  const ratio = g.depthM && g.widthM ? g.depthM / g.widthM : g.rows / g.cols;
+  const h = Math.round(Math.min(560, Math.max(220, w * ratio))) + STAGE_H;
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = w * dpr; cv.height = h * dpr; cv.style.height = `${h}px`;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener("resize", sizeCanvas);
+const crowdRect = () => { const w = cv.clientWidth, h = cv.clientHeight; return { x: 6, y: STAGE_H + 4, w: w - 12, h: h - STAGE_H - 10 }; };
+function toCrowd(ev) {
+  const b = cv.getBoundingClientRect(), r = crowdRect();
+  const x = (ev.clientX - b.left - r.x) / r.w, y = (ev.clientY - b.top - r.y) / r.h;
+  return { x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) };
+}
+function hexScale(hex, k) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${Math.round((n >> 16 & 255) * k)},${Math.round((n >> 8 & 255) * k)},${Math.round((n & 255) * k)})`;
+}
+function drawGrid(t, live) {
+  const g = grid(), r = crowdRect(), w = cv.clientWidth;
+  ctx.clearRect(0, 0, w, cv.clientHeight);
+  ctx.fillStyle = "#2a2540"; ctx.beginPath(); ctx.roundRect(r.x + r.w * 0.15, 6, r.w * 0.7, STAGE_H - 12, 6); ctx.fill();
+  ctx.fillStyle = "#dcd4ef"; ctx.font = "700 11px system-ui"; ctx.textAlign = "center"; ctx.fillText("STAGE", w / 2, STAGE_H / 2 + 4);
+  const cw = r.w / g.cols, ch = r.h / g.rows, moves = live || draft.moves;
+  const cells = g.event && Array.isArray(eventVenue.cells) ? eventVenue.cells : null; // squares outside the venue's outline stay empty
+  for (let row = 0; row < g.rows; row += 1) for (let col = 0; col < g.cols; col += 1) {
+    if (cells && cells[row] && cells[row][col] == null) continue;
+    const x = (col + 0.5) / g.cols, y = (row + 0.5) / g.rows;
+    const { color, k } = t == null ? { color: null, k: 0 } : lightAt(moves, t, x, y);
+    ctx.fillStyle = color ? hexScale(color, k * draft.brightness) : "#1b1828";
+    ctx.beginPath(); ctx.roundRect(r.x + col * cw + 2, r.y + row * ch + 2, cw - 4, ch - 4, Math.min(8, cw / 6)); ctx.fill();
+    ctx.strokeStyle = "#ffffff14"; ctx.stroke();
+  }
+}
+
+// ------------------------------------------------------------------ recording a move by dragging
+let rec = null, playing = true, playStart = performance.now();
+const r3 = v => Math.round(v * 1000) / 1000;
+function nextStart() {
+  const ms = draft.moves;
+  if (!ms.length) return 0;
+  const last = ms.at(-1), when = $("nWhen").value;
+  if (when === "with") return last.at;
+  if (when === "start") return 0;
+  return Math.min(MAX_BEATS - 1, Math.ceil(last.at + last.path.at(-1).t));
+}
+cv.addEventListener("pointerdown", ev => {
+  if (draft.moves.length >= 24) { setStatus("A pattern has at most 24 moves. Remove one to record another.", true); return; }
+  cv.setPointerCapture(ev.pointerId);
+  const p = toCrowd(ev);
+  rec = { t0: performance.now(), at: nextStart(), color: $("nColor").value.toUpperCase(), size: Number($("nSize").value), trail: Number($("nTrail").value), path: [{ t: 0, x: r3(p.x), y: r3(p.y) }], moved: 0 };
+  $("recTag").classList.add("on");
+});
+cv.addEventListener("pointermove", ev => {
+  if (!rec) return;
+  const t = (performance.now() - rec.t0) / BEAT_MS, p = toCrowd(ev), last = rec.path.at(-1);
+  if (rec.at + t > MAX_BEATS) return finish();
+  if (t - last.t < 0.06) return; // about 30 points a second is plenty
+  rec.moved += Math.hypot(p.x - last.x, p.y - last.y);
+  rec.path.push({ t: r3(t), x: r3(p.x), y: r3(p.y) });
+});
+function finish() {
+  if (!rec) return;
+  const m = rec; rec = null; $("recTag").classList.remove("on");
+  const path = m.moved < 0.03 ? [m.path[0]] : m.path.slice(0, 240); // a click is a burst
+  draft.moves.push({ color: m.color, at: m.at, size: m.size, trail: m.trail, path });
+  edited(); renderMoves(); restart();
+}
+cv.addEventListener("pointerup", finish);
+cv.addEventListener("pointercancel", finish);
+
+// ------------------------------------------------------------------ presets: ready-made moves, recorded the same way
+const line = (a, b, beats, n = 8) => Array.from({ length: n + 1 }, (_, i) => ({ t: r3(beats * i / n), x: r3(a.x + (b.x - a.x) * i / n), y: r3(a.y + (b.y - a.y) * i / n) }));
+const PRESETS = {
+  wave: () => [{ size: 0.3, trail: 1.5, path: line({ x: 0.5, y: 0 }, { x: 0.5, y: 1 }, 8) }],
+  sweep: () => [{ size: 0.3, trail: 1, path: line({ x: 0, y: 0.5 }, { x: 1, y: 0.5 }, 8) }],
+  fireworks: () => [{ size: 0.22, trail: 2, path: [{ t: 0, x: 0.25, y: 0.3 }] }, { size: 0.22, trail: 2, path: [{ t: 0, x: 0.75, y: 0.55 }], gap: 2 }, { size: 0.3, trail: 2, path: [{ t: 0, x: 0.5, y: 0.75 }], gap: 2 }],
+  ripple: () => [{ size: 0.15, trail: 1, path: [{ t: 0, x: 0.5, y: 0.5 }] }, { size: 0.35, trail: 1, path: [{ t: 0, x: 0.5, y: 0.5 }], gap: 1 }, { size: 0.6, trail: 2, path: [{ t: 0, x: 0.5, y: 0.5 }], gap: 1 }],
+};
+document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => {
+  let at = nextStart();
+  for (const m of PRESETS[b.dataset.preset]()) {
+    if (draft.moves.length >= 24) break;
+    at += m.gap || 0;
+    if (at + m.path.at(-1).t > MAX_BEATS) break;
+    draft.moves.push({ color: $("nColor").value.toUpperCase(), at, size: m.size, trail: m.trail, path: m.path });
+  }
+  edited(); renderMoves(); restart();
+});
+
+// ------------------------------------------------------------------ the list of moves and the timeline
+function moveWords(m) {
+  const end = m.path.at(-1).t;
+  return m.path.length === 1 ? `<b>Burst</b> at beat ${fmt(m.at + 1)}` : `<b>Move</b>, beats ${fmt(m.at + 1)} to ${fmt(m.at + end + 1)}`;
+}
+const fmt = v => Number.isInteger(v) ? String(v) : v.toFixed(1);
+function renderMoves() {
+  const ms = draft.moves;
+  $("moveList").innerHTML = ms.map((m, i) => `<div class="mv">
+    <input type="color" value="${m.color}" data-i="${i}" data-k="color" aria-label="Colour of move ${i + 1}">
+    <span class="what">${i + 1}. ${moveWords(m)}</span>
+    <select class="hide-sm" data-i="${i}" data-k="size" aria-label="Size of move ${i + 1}">${[["0.12", "Small"], ["0.22", "Medium"], ["0.35", "Large"], ["0.55", "Huge"]].map(([v, n]) => `<option value="${v}"${Math.abs(m.size - v) < 0.04 ? " selected" : ""}>${n}</option>`).join("")}${[0.12, 0.22, 0.35, 0.55].some(v => Math.abs(m.size - v) < 0.04) ? "" : `<option value="${m.size}" selected>Custom</option>`}</select>
+    <label class="hide-sm" style="display:flex;gap:4px;align-items:center;font-weight:500;color:var(--dim)">beat<input type="number" min="1" max="${MAX_BEATS}" step="0.5" value="${m.at + 1}" data-i="${i}" data-k="at" aria-label="Start beat of move ${i + 1}"></label>
+    <button type="button" class="x" data-del="${i}" aria-label="Remove move ${i + 1}">&times;</button>
+  </div>`).join("") || '<p class="note" style="margin:0">No moves yet. Drag across the crowd above, or start from a ready-made one.</p>';
+  $("moveList").querySelectorAll("[data-k]").forEach(x => x.onchange = () => {
+    const m = draft.moves[+x.dataset.i], k = x.dataset.k;
+    if (k === "color") m.color = x.value.toUpperCase();
+    if (k === "size") m.size = Number(x.value);
+    if (k === "at") m.at = Math.max(0, Math.min(MAX_BEATS - m.path.at(-1).t, Number(x.value) - 1));
+    edited(); renderMoves();
+  });
+  $("moveList").querySelectorAll("[data-del]").forEach(x => x.onclick = () => { draft.moves.splice(+x.dataset.del, 1); edited(); renderMoves(); restart(); });
+  const len = ms.length ? lengthOf(ms) : 0;
+  $("timeline").innerHTML = ms.map(m => {
+    const end = m.path.length === 1 ? Math.max(m.trail, 1) : m.path.at(-1).t;
+    return `<div class="bar"><span style="left:${m.at / MAX_BEATS * 100}%;width:${Math.max(1, end / MAX_BEATS * 100)}%;background:${m.color}"></span></div>`;
+  }).join("") + '<div class="head" id="tlHead"></div>';
+  $("timeline").hidden = !ms.length;
+  $("lenNote").textContent = ms.length ? `${fmt(len)} beats (${fmt(len / 4)} bars) of ${MAX_BEATS}. When the crowd picks it, it repeats for one phrase of the song.` : "";
+}
+$("clearBtn").onclick = () => { if (draft.moves.length && !confirm("Remove every move?")) return; draft.moves = []; edited(); renderMoves(); };
+$("playBtn").onclick = () => { playing = !playing; $("playBtn").textContent = playing ? "Pause" : "Play"; restart(); };
+function restart() { playStart = performance.now(); }
+
+// ------------------------------------------------------------------ the kind of showpiece
+let kind = "move";
+function setKind(k) {
+  kind = k;
+  $("kMove").classList.toggle("on", k === "move"); $("kSame").classList.toggle("on", k === "same");
+  $("pattBox").hidden = k !== "move"; $("sameBox").hidden = k !== "same";
+  if (k === "move") sizeCanvas();
+  describe();
+}
+$("kMove").onclick = () => { setKind("move"); edited(); };
+$("kSame").onclick = () => { setKind("same"); edited(); };
+
+// ------------------------------------------------------------------ list, form
+function statusTag(p) {
+  if (p.status === "pending") return '<span class="tag-wait">waiting for approval</span>';
+  return p.on ? '<span class="tag-on">approved, in votes</span>' : '<span class="sub2">approved, switched off</span>';
+}
+function renderList() {
+  $("pieceList").innerHTML = pieces.map(p => `<button type="button" class="piece${p.id === draft.id ? " sel" : ""}" data-id="${esc(p.id)}">
+    <span class="ico">${esc(p.icon || "")}</span>
+    <span><span class="nm">${esc(p.label)}</span><br><span class="sub2">${p.moves ? `moves across the crowd, ${energyWord(p.energy)} music` : `${RHYTHM[p.beats]}, ${energyWord(p.energy)} music`}</span></span>
+    <span><span class="chips">${p.colors.map(c => `<i style="background:${c}"></i>`).join("")}</span>${statusTag(p)}</span>
+  </button>`).join("") || '<p class="muted">Nothing yet. Your first one starts on the right.</p>';
+  document.querySelectorAll(".piece").forEach(b => b.onclick = () => pick(b.dataset.id));
+  $("newPiece").disabled = pieces.length >= 5;
+}
+function pick(id) {
+  const p = pieces.find(x => x.id === id); if (!p) return;
+  draft = { ...p, colors: [...p.colors], moves: (p.moves || []).map(m => ({ ...m, path: m.path.map(q => ({ ...q })) })) };
+  dirty = false; fillForm(); renderList(); setStatus("");
+}
+function fillForm() {
+  $("editTitle").textContent = draft.id ? `Edit ${draft.label}` : "New showpiece";
+  $("dLabel").value = draft.label; $("dIcon").value = draft.icon || "";
+  $("dBeats").value = String(draft.beats); $("dBright").value = String(draft.brightness); $("dEnergy").value = String(draft.energy);
+  $("dFeel").value = draft.feel || "";
+  $("dDelete").hidden = !draft.id;
+  $("dSave").textContent = draft.id ? "Send the change to the organizer" : "Send to the organizer";
+  setKind(draft.id && !draft.moves.length ? "same" : "move");
+  renderColours(); renderMoves(); describe(); restart();
+}
+function renderColours() {
+  $("dColours").innerHTML = draft.colors.map((c, k) => `<span class="c"><input type="color" value="${c}" data-k="${k}" aria-label="Colour ${k + 1}">${draft.colors.length > 1 ? `<button type="button" class="x" data-k="${k}" aria-label="Remove colour ${k + 1}">&times;</button>` : ""}</span>`).join("")
+    + (draft.colors.length < 3 ? '<button type="button" class="btn secondary" id="addColour">+ colour</button>' : "");
+  $("dColours").querySelectorAll("input").forEach(x => x.oninput = () => { draft.colors[+x.dataset.k] = x.value.toUpperCase(); edited(); });
+  $("dColours").querySelectorAll(".x").forEach(x => x.onclick = () => { draft.colors.splice(+x.dataset.k, 1); renderColours(); edited(); });
+  const add = $("addColour"); if (add) add.onclick = () => { draft.colors.push("#FFFFFF"); renderColours(); edited(); };
+}
+function readForm() {
+  draft.label = $("dLabel").value; draft.icon = $("dIcon").value.trim();
+  draft.beats = Number($("dBeats").value); draft.brightness = Number($("dBright").value); draft.energy = Number($("dEnergy").value);
+  draft.feel = $("dFeel").value || null;
+}
+function edited() { readForm(); dirty = true; describe(); setStatus(""); }
+["dLabel", "dIcon", "dBeats", "dBright", "dEnergy", "dFeel"].forEach(id => { $(id).oninput = edited; $(id).onchange = edited; });
+const shownColors = () => kind === "move" && draft.moves.length ? [...new Set(draft.moves.map(m => m.color))].slice(0, 3) : draft.colors;
+function describe() {
+  $("dBrightTxt").textContent = `${Math.round(draft.brightness * 100)}%`;
+  $("dEnergyTxt").textContent = energyWord(draft.energy);
+  const suits = `It can come up in a vote when the music is ${energyWord(draft.energy)}${draft.feel ? ` and feels ${draft.feel}` : ""}. If the crowd picks it, it plays for one phrase of the song.`;
+  if (kind === "move") {
+    $("dSays").textContent = (draft.moves.length ? `Your ${draft.moves.length === 1 ? "move travels" : `${draft.moves.length} moves travel`} across the crowd in time with the music; each phone lights as the light passes over where its fan stands. ` : "Record a move on the crowd to see it here. ") + suits;
+  } else {
+    const n = draft.colors.length;
+    $("dSays").textContent = `Every phone pulses ${n === 1 ? "in one colour" : `in ${n} colours taking turns`}, ${RHYTHM[draft.beats]}, at ${Math.round(draft.brightness * 100)}% brightness, in time with the music. ${suits}`;
+  }
+  $("voteLook").style.setProperty("--c", shownColors()[0] || "#FFFFFF");
+  $("voteLook").innerHTML = `<b>${esc(draft.icon || "")} ${esc(draft.label || "Your showpiece")}</b><small>by ${esc(brand ? brand.name : "")}</small>`;
+}
+function setStatus(t, bad) { $("dStatus").textContent = t; $("dStatus").classList.toggle("bad", !!bad); }
+
+$("newPiece").onclick = () => { draft = fresh(); dirty = true; fillForm(); renderList(); setStatus(""); $("dLabel").focus(); };
+$("pieceForm").onsubmit = async e => {
+  e.preventDefault(); readForm();
+  if (kind === "move" && !draft.moves.length) return setStatus("Record at least one move on the crowd first, or pick a ready-made one.", true);
+  const { label, icon, beats, brightness, energy, feel } = draft;
+  const body = { label, icon, colors: shownColors(), beats, brightness, energy, feel, ...(kind === "move" ? { moves: draft.moves } : {}) };
+  const [code, res] = await api(draft.id ? `/api/brand/showpieces/${encodeURIComponent(draft.id)}` : "/api/brand/showpieces", body, draft.id ? "PUT" : "POST").catch(() => [0, null]);
+  if (code === 401) return gone();
+  if (code === 200 || code === 201) {
+    await load(); pick(res.id);
+    setStatus("Sent. The organizer will look at it; this page shows when it's approved.");
+  } else setStatus((res && res.error) || "Could not send it. Check your connection and try again.", true);
+};
+$("dDelete").onclick = async () => {
+  if (!draft.id || !confirm(`Remove ${draft.label}? The crowd won't see it any more.`)) return;
+  const [code, res] = await api(`/api/brand/showpieces/${encodeURIComponent(draft.id)}`, undefined, "DELETE").catch(() => [0, null]);
+  if (code === 401) return gone();
+  if (code === 200) { draft = fresh(); dirty = false; await load(); fillForm(); renderList(); setStatus("Removed."); }
+  else setStatus((res && res.error) || "Could not remove it.", true);
+};
+
+// ------------------------------------------------------------------ animation: the crowd grid and one fan's phone (the middle of the crowd)
+function frame(now) {
+  if (kind === "move" && !$("pattBox").hidden) {
+    let t = null, live = null;
+    if (rec) {
+      const s = (now - rec.t0) / BEAT_MS;
+      t = rec.at + s;
+      live = [...draft.moves, { color: rec.color, at: rec.at, size: rec.size, trail: rec.trail, path: rec.path.length > 1 ? rec.path : [...rec.path, { ...rec.path[0], t: s }] }];
+      $("recTxt").textContent = `Recording · beat ${Math.floor(t) + 1}`;
+    } else if (playing && draft.moves.length) {
+      t = ((now - playStart) / BEAT_MS) % lengthOf(draft.moves);
+    }
+    drawGrid(t, live);
+    const head = $("tlHead"); if (head) head.style.left = t == null ? "-10px" : `calc(8px + ${t / MAX_BEATS} * (100% - 16px))`;
+    const { color, k } = t == null ? { color: null, k: 0 } : lightAt(live || draft.moves, t, 0.5, 0.5);
+    $("dScreen").style.background = color ? hexScale(color, k * draft.brightness) : "#000";
+  } else {
+    const period = BEAT_MS * draft.beats, n = Math.floor(now / period), phase = (now % period) / period;
+    const i = draft.brightness * (0.5 - 0.5 * Math.cos(phase * Math.PI * 2));
+    $("dScreen").style.background = hexScale(draft.colors[n % draft.colors.length] || "#FFFFFF", i);
+  }
+  $("dCap").textContent = `${draft.icon || ""} ${draft.label || "Your showpiece"}`;
+  requestAnimationFrame(frame);
+}
+
+if (!KEY) gone();
+else {
+  venueChanged();
+  load();
+  setInterval(() => { if (!dirty) load(); }, 5000); // see approval arrive without reloading
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

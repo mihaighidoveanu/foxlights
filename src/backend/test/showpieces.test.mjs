@@ -70,7 +70,7 @@ test("the winner plays on phones as designed: its colours take turns, at its bri
 });
 
 test("the organizer edits the list over REST with the organizer key", async () => {
-  const srv = await startServer({ port: 0, organizerKey: "o-key", stageKey: "s-key" });
+  const srv = await startServer({ port: 0, organizerKey: "o-key", stageKey: "s-key", demoBrands: false });
   try {
     const headers = { "X-Organizer-Key": "o-key", "Content-Type": "application/json" };
     assert.equal((await fetch(`${srv.httpUrl}/api/organizer/showpieces`)).status, 401);
