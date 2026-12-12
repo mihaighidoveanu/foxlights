@@ -2,7 +2,8 @@
   "name": "foxlight",
   "private": true,
   "workspaces": [
-    "src/frontend"
+    "src/frontend",
+    "src/backend"
   ],
   "scripts": {
     "dev": "npm run dev --workspace=foxlight-frontend",

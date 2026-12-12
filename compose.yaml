@@ -3,6 +3,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.backend
+    environment:
+      STAGE_KEY: ${STAGE_KEY:-local-demo-key}
     expose:
       - "3000"
     restart: unless-stopped

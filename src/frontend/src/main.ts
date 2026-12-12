@@ -1,4 +1,9 @@
 import "./style.css";
+import { ClockSync } from "./clock-sync";
+
+if (window.location.pathname === "/stage" || window.location.pathname === "/stage/") {
+  void import("./stage");
+}
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("App root not found");
@@ -27,6 +32,14 @@ interface PollData {
   myVoteIndex: number | null;
 }
 
+interface RoomCue {
+  id: string;
+  at: number;
+  dur: number;
+  fx: string;
+  p: { color?: string };
+}
+
 const state = {
   screen: "join" as Screen,
   phase: "loading" as ShowPhase,
@@ -42,6 +55,9 @@ const state = {
   error: "",
   strobeOrder: [0, 1, 2],
   winnerLabel: "",
+  roomSocket: null as WebSocket | null,
+  clockSync: null as ClockSync | null,
+  cues: [] as RoomCue[],
 };
 
 const palette = {
@@ -66,6 +82,7 @@ const voterIdKey = "foxlight-voter-id";
 
 let pollTimer: number | undefined;
 let strobeTimer: number | undefined;
+let reconnectTimer: number | undefined;
 
 function getVoterId() {
   let voterId = window.localStorage.getItem(voterIdKey);
@@ -140,6 +157,7 @@ function renderJoin() {
           <span>Join the show</span>
           <span aria-hidden="true">→</span>
         </button>
+        ${state.error ? `<p class="join-error" role="alert">${escapeHtml(state.error)}</p>` : ""}
       </section>
     </main>
   `;
@@ -177,7 +195,7 @@ async function requestWakeLock() {
 }
 
 async function joinShow() {
-  await requestWakeLock();
+  void requestWakeLock();
 
   try {
     if (document.documentElement.requestFullscreen && /Android/i.test(navigator.userAgent)) {
@@ -187,6 +205,16 @@ async function joinShow() {
     // Fullscreen is optional on unsupported browsers.
   }
 
+  try {
+    await connectToRoom();
+  } catch (error) {
+    state.error = error instanceof Error ? error.message : "Could not connect to the show.";
+    renderJoin();
+    return;
+  }
+
+  state.error = "";
+  state.phase = "poll";
   state.screen = "ready";
   renderReady();
   window.setTimeout(() => {
@@ -254,6 +282,12 @@ function renderShow() {
   document.querySelector("#leave-button")?.addEventListener("click", () => {
     window.clearInterval(pollTimer);
     window.clearTimeout(strobeTimer);
+    window.clearTimeout(reconnectTimer);
+    reconnectTimer = undefined;
+    state.clockSync?.close();
+    state.roomSocket?.close();
+    state.clockSync = null;
+    state.roomSocket = null;
     state.screen = "join";
     document.documentElement.style.background = palette.night;
     document.body.style.background = palette.night;
@@ -261,6 +295,129 @@ function renderShow() {
   });
 
   void initializePoll();
+}
+
+async function connectToRoom() {
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(`${protocol}//${location.host}/ws`);
+  const clock = new ClockSync(socket);
+  state.roomSocket = socket;
+  state.clockSync = clock;
+
+  const opened = new Promise<void>((resolve, reject) => {
+    const timeout = window.setTimeout(() => reject(new Error("Timed out connecting to the show.")), 5_000);
+    socket.addEventListener("open", () => {
+      window.clearTimeout(timeout);
+      resolve();
+    }, { once: true });
+    socket.addEventListener("error", () => {
+      window.clearTimeout(timeout);
+      reject(new Error("Could not connect to the show server."));
+    }, { once: true });
+  });
+  try {
+    await opened;
+  } catch (error) {
+    clock.close();
+    socket.close();
+    if (state.roomSocket === socket) state.roomSocket = null;
+    if (state.screen !== "join") scheduleRoomReconnect();
+    throw error;
+  }
+  socket.send(JSON.stringify({
+    t: "hello",
+    zone: {
+      c: state.column === "Left" ? "L" : state.column === "Right" ? "R" : "C",
+      r: state.row === "Front" ? "F" : state.row === "Back" ? "B" : "M",
+    },
+    calm: state.calm,
+  }));
+
+  const welcomed = new Promise<void>((resolve, reject) => {
+    const timeout = window.setTimeout(() => reject(new Error("The room did not send a welcome message.")), 3_500);
+    const onMessage = (event: MessageEvent) => {
+      const message = parseRoomMessage(event.data);
+      if (message?.t === "welcome") {
+        window.clearTimeout(timeout);
+        socket.removeEventListener("message", onMessage);
+        resolve();
+      }
+    };
+    socket.addEventListener("message", onMessage);
+  });
+  socket.addEventListener("message", onRoomMessage);
+  socket.addEventListener("close", onRoomClose);
+
+  try {
+    await Promise.all([welcomed, clock.synchronize()]);
+    state.error = "";
+    if (state.screen === "show") updatePollUI();
+  } catch (error) {
+    clock.close();
+    socket.close();
+    if (state.roomSocket === socket) state.roomSocket = null;
+    if (state.screen !== "join") scheduleRoomReconnect();
+    throw error;
+  }
+}
+
+function onRoomMessage(event: MessageEvent) {
+  const message = parseRoomMessage(event.data);
+  if (!message) return;
+
+  if (message.t === "welcome") {
+    if (typeof message.pixel === "number" && Number.isInteger(message.pixel)) state.pixel = message.pixel;
+    if (Array.isArray(message.cues)) state.cues = message.cues.filter(isRoomCue);
+  } else if (message.t === "cue" && isRoomCue(message)) {
+    const now = state.clockSync?.roomNow() ?? performance.now();
+    state.cues = [...state.cues.filter((cue) => cue.id !== message.id && cue.at + cue.dur >= now), message];
+  } else if (message.t === "error" && typeof message.error === "string") {
+    state.error = message.error;
+    if (state.screen === "show") updatePollUI();
+  }
+}
+
+function onRoomClose() {
+  state.clockSync?.close();
+  if (state.roomSocket?.readyState === WebSocket.CLOSED) {
+    state.roomSocket = null;
+    if (state.screen !== "join") {
+      state.error = "Connection lost. Reconnecting…";
+      updatePollUI();
+    }
+    scheduleRoomReconnect();
+  }
+}
+
+function scheduleRoomReconnect() {
+  if (state.screen === "join" || reconnectTimer !== undefined) return;
+  reconnectTimer = window.setTimeout(() => {
+    reconnectTimer = undefined;
+    if (state.screen === "join" || state.roomSocket) return;
+    void connectToRoom().catch((error: unknown) => {
+      state.error = error instanceof Error ? error.message : "Could not reconnect to the show.";
+      updatePollUI();
+      scheduleRoomReconnect();
+    });
+  }, 500 + Math.random() * 1_000);
+}
+
+function parseRoomMessage(data: unknown): Record<string, unknown> | null {
+  try {
+    const message: unknown = JSON.parse(String(data));
+    return isRecord(message) && typeof message.t === "string" ? message : null;
+  } catch {
+    return null;
+  }
+}
+
+function isRoomCue(value: unknown): value is RoomCue {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.at === "number"
+    && typeof value.dur === "number"
+    && typeof value.fx === "string"
+    && isRecord(value.p);
 }
 
 function renderPoll() {
@@ -603,6 +760,13 @@ function startLightCanvas() {
       }
     }
 
+    const roomNow = state.clockSync?.roomNow() ?? performance.now();
+    const activeCues = state.cues.filter((item) => item.at <= roomNow && roomNow < item.at + item.dur);
+    const cue = activeCues.find((item) => item.fx === "blackout") ?? activeCues.at(-1);
+    if (cue) {
+      color = cue.fx === "blackout" ? "#000000" : cue.p.color ?? color;
+    }
+
     ctx!.setTransform(1, 0, 0, 1, 0, 0);
     ctx!.fillStyle = color;
     ctx!.fillRect(0, 0, canvas!.width, canvas!.height);
@@ -622,4 +786,6 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-renderJoin();
+if (window.location.pathname !== "/stage" && window.location.pathname !== "/stage/") {
+  renderJoin();
+}

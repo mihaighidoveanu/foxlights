@@ -1,6 +1,6 @@
-# FoxLight frontend
+# FoxLight local prototype
 
-## Run the temporary poll demo
+## Run with Docker
 
 From the repository root:
 
@@ -8,38 +8,31 @@ From the repository root:
 bash initDocker.sh
 ```
 
-Open [http://localhost:8080](http://localhost:8080). The Compose setup starts the
-frontend and temporary in-memory poll API. Stop both with `Ctrl+C`; the script
-also accepts `build`, `down`, or `logs`.
+Open `http://localhost:8080` for the fan page and `http://localhost:8080/stage`
+for the master view. The default local stage key is `local-demo-key`; set
+`STAGE_KEY` before starting Compose to override it.
 
-The temporary API keeps an open poll when another client joins, starts a new poll
-after close, and loses all state on restart. It is for local testing and should be
-replaced by the event backend.
+The master view provides a QR code, connected-client grid, synchronized solid
+cue, tempo, and blackout controls. Room state is in memory and resets when the
+backend restarts.
+
+After joining, the fan page initializes the active poll and shows its vote
+options. Votes can be changed before the poll closes; after the result strobe,
+the next poll starts automatically.
 
 ## Run with npm
 
-Run `npm install` once from the repository root. Then run these commands in
-separate terminals:
+Run `npm install` once from the repository root, then use separate terminals:
 
 ```bash
 npm run backend
 npm run dev
 ```
 
-Vite proxies `/api` requests to the local API.
+Vite proxies `/api` and `/ws` to the backend on port 3000. Set `STAGE_KEY` for
+the backend and open `/stage?key=YOUR_KEY`.
 
-The temporary API exposes `POST /api/poll/reinitialize`,
-`POST /api/poll/vote`, and `POST /api/poll/status`. Each poll lasts 15 seconds,
-accepts vote changes until close, then the winning option's color order drives
-an eight-second strobe before the next poll is initialized.
-
-Request bodies:
-- Reinitialize: `{ "voterId": "..." }`
-- Vote: `{ "pollId": "...", "voterId": "...", "optionIndex": 0 }`
-- Status: `{ "pollId": "...", "voterId": "..." }`
-
-Responses include the poll question/options, absolute vote counts, `closesAt`,
-`remainingMs`, `status`, `winnerIndex`, and `myVoteIndex`.
-
-HTTPS must be provided by a reverse proxy or hosting platform for browser APIs
-such as Screen Wake Lock and Web Share.
+The clock-sync and synchronized cue flow should be checked on the actual iOS
+and Android devices and network paths in
+[`../../prep/prep/07-test-plan.md`](../../prep/prep/07-test-plan.md). Do not
+claim a measured sync result until the slow-motion test is run.

@@ -1,8 +1,13 @@
 import { createServer } from "node:http";
+import { performance } from "node:perf_hooks";
+import { WebSocket, WebSocketServer } from "ws";
 
 const port = Number(process.env.PORT ?? 3000);
+const stageKey = process.env.STAGE_KEY ?? "local-demo-key";
 const voteGraceMs = 500;
 const pollDurationMs = 15_000;
+const roomStartedAt = performance.now();
+const roomNow = () => performance.now() - roomStartedAt;
 const questions = [
   "Which color sequence should lead the strobe?",
   "Pick the opening color for the next flash.",
@@ -16,6 +21,13 @@ const options = [
 
 let activePoll = null;
 let pollNumber = 0;
+let pixelNumber = 0;
+let cueNumber = 0;
+let eventSequence = 0;
+let tempo = { bpm: 124, b0: 0, bpb: 4 };
+const roomClients = new Map();
+const activeCues = [];
+const webSocketServer = new WebSocketServer({ noServer: true, maxPayload: 16_384 });
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -95,6 +107,212 @@ function requireCurrentPoll(pollId) {
   }
   return activePoll;
 }
+
+function sendSocket(socket, message) {
+  if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+}
+
+function broadcast(message, mustDeliver = false) {
+  const encoded = JSON.stringify({ ...message, seq: ++eventSequence });
+  for (const socket of webSocketServer.clients) {
+    if (socket.readyState !== WebSocket.OPEN) continue;
+    if (socket.bufferedAmount > 1_000_000) {
+      if (mustDeliver) socket.close(1013, "Slow consumer");
+      continue;
+    }
+    socket.send(encoded);
+  }
+}
+
+function hashClientId(value) {
+  let hash = 2_166_136_261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = Math.imul(hash ^ value.charCodeAt(index), 16_777_619);
+  }
+  return hash >>> 0;
+}
+
+function coordinatesFor(clientId, zone = {}) {
+  const columns = { L: 0.18, C: 0.5, R: 0.82 };
+  const rows = { F: 0.15, M: 0.5, B: 0.85 };
+  const column = String(zone.c ?? "C").slice(0, 1).toUpperCase();
+  const row = String(zone.r ?? "M").slice(0, 1).toUpperCase();
+  const hash = hashClientId(clientId);
+  const jitterX = ((hash & 0xffff) / 0xffff - 0.5) * 0.12;
+  const jitterY = (((hash >>> 16) & 0xffff) / 0xffff - 0.5) * 0.12;
+  return {
+    x: Math.max(0, Math.min(1, (columns[column] ?? columns.C) + jitterX)),
+    y: Math.max(0, Math.min(1, (rows[row] ?? rows.M) + jitterY)),
+  };
+}
+
+function currentClients() {
+  return [...roomClients.values()].map(({ cid, pixel, x, y }) => ({ cid, pixel, x, y }));
+}
+
+function currentCues() {
+  const now = roomNow();
+  for (let index = activeCues.length - 1; index >= 0; index -= 1) {
+    if (activeCues[index].at + activeCues[index].dur < now) activeCues.splice(index, 1);
+  }
+  return [...activeCues];
+}
+
+function sendRoomState(socket) {
+  sendSocket(socket, {
+    t: "room.state",
+    roomTime: roomNow(),
+    tempo,
+    cues: currentCues(),
+    clients: currentClients(),
+    seq: eventSequence,
+  });
+}
+
+function broadcastClients() {
+  const encoded = JSON.stringify({
+    t: "clients",
+    clients: currentClients(),
+    seq: ++eventSequence,
+  });
+  for (const socket of webSocketServer.clients) {
+    if (socket.foxlightRole === "stage" && socket.readyState === WebSocket.OPEN) {
+      socket.send(encoded);
+    }
+  }
+}
+
+function sendSocketError(socket, message) {
+  sendSocket(socket, { t: "error", error: message });
+}
+
+function fireCue(message) {
+  const color = message.p?.color;
+  if (typeof color !== "string" || !/^#[\da-f]{6}$/i.test(color)) {
+    throw new HttpError(400, "Cue color must be a six-digit hex value.");
+  }
+  const duration = Number.isInteger(message.dur) ? Math.max(500, Math.min(message.dur, 30_000)) : 6_000;
+  const cue = {
+    t: "cue",
+    id: `cue-${++cueNumber}`,
+    at: roomNow() + 1_500,
+    fx: "solid",
+    dur: duration,
+    p: { color },
+  };
+  currentCues();
+  activeCues.push(cue);
+  broadcast(cue, true);
+}
+
+function handleOperatorMessage(socket, message) {
+  try {
+    if (message.t === "cue.fire") {
+      fireCue(message);
+      return;
+    }
+    if (message.t === "blackout") {
+      const cue = { t: "cue", id: `cue-${++cueNumber}`, at: roomNow(), fx: "blackout", dur: 30_000, p: {} };
+      currentCues();
+      activeCues.push(cue);
+      broadcast(cue, true);
+      return;
+    }
+    if (message.t === "tempo.set" && Number.isFinite(message.bpm)) {
+      tempo = { bpm: Math.max(60, Math.min(180, message.bpm)), b0: roomNow() + 1_500, bpb: 4 };
+      broadcast({ t: "tempo", ...tempo }, true);
+      return;
+    }
+    if (message.t === "room.state") {
+      sendRoomState(socket);
+      return;
+    }
+    sendSocketError(socket, "Unsupported stage command.");
+  } catch (error) {
+    sendSocketError(socket, error instanceof Error ? error.message : "Invalid stage command.");
+  }
+}
+
+function handleFanMessage(socket, message) {
+  if (message.t !== "hello") {
+    sendSocketError(socket, "Send hello before other fan messages.");
+    return;
+  }
+  if (socket.foxlightClientId) return;
+
+  const cid = `c_${++pixelNumber}`;
+  const { x, y } = coordinatesFor(cid, message.zone);
+  const client = {
+    cid,
+    pixel: pixelNumber,
+    x,
+    y,
+    socket,
+    calm: Boolean(message.calm),
+    lastSeen: roomNow(),
+  };
+  socket.foxlightClientId = cid;
+  roomClients.set(cid, client);
+  sendSocket(socket, {
+    t: "welcome",
+    cid,
+    pixel: client.pixel,
+    x,
+    y,
+    roomTime: roomNow(),
+    tempo,
+    cues: currentCues(),
+    poll: null,
+    cfg: { pingMs: 20_000, maxFlashHz: 2 },
+    seq: eventSequence,
+  });
+  broadcastClients();
+}
+
+function handleSocketMessage(socket, data) {
+  const receivedAt = roomNow();
+  let message;
+  try {
+    message = JSON.parse(Buffer.isBuffer(data) ? data.toString("utf8") : String(data));
+  } catch {
+    sendSocketError(socket, "WebSocket message must be valid JSON.");
+    return;
+  }
+  if (!message || typeof message !== "object" || typeof message.t !== "string") {
+    sendSocketError(socket, "WebSocket message must contain a message type.");
+    return;
+  }
+
+  if (message.t === "ping") {
+    if (!Number.isInteger(message.id) || !Number.isFinite(message.t0)) return;
+    const t2 = roomNow();
+    socket.send(JSON.stringify({ t: "pong", id: message.id, t0: message.t0, t1: receivedAt, t2 }));
+    return;
+  }
+
+  if (socket.foxlightRole === "stage") {
+    handleOperatorMessage(socket, message);
+    return;
+  }
+  if (message.t === "telemetry") return;
+  handleFanMessage(socket, message);
+}
+
+webSocketServer.on("connection", (socket, request) => {
+  const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
+  socket.foxlightRole = url.searchParams.get("role") === "stage" ? "stage" : "fan";
+  socket.on("message", (data) => handleSocketMessage(socket, data));
+  socket.on("error", (error) => console.error("WebSocket connection error:", error));
+  socket.on("close", () => {
+    const cid = socket.foxlightClientId;
+    if (cid && roomClients.delete(cid)) broadcastClients();
+  });
+  if (socket.foxlightRole === "stage") sendRoomState(socket);
+});
+
+setInterval(() => {
+  broadcast({ t: "heartbeat", roomTime: roomNow() });
+}, 15_000);
 
 async function route(request, response) {
   const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
@@ -177,6 +395,24 @@ const server = createServer((request, response) => {
   });
 });
 
+server.on("upgrade", (request, socket, head) => {
+  const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
+  const role = url.searchParams.get("role");
+  if (url.pathname !== "/ws" || (role !== null && role !== "stage")) {
+    socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  if (role === "stage" && url.searchParams.get("key") !== stageKey) {
+    socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  webSocketServer.handleUpgrade(request, socket, head, (webSocket) => {
+    webSocketServer.emit("connection", webSocket, request);
+  });
+});
+
 server.listen(port, "0.0.0.0", () => {
-  console.log(`FoxLight temporary poll API listening on port ${port}`);
+  console.log(`FoxLight server listening on port ${port}`);
 });
