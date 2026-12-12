@@ -31,6 +31,12 @@ const palette = {
   peach: "#FFB38A",
 };
 
+const strobeColors = [
+  { r: 255, g: 128, b: 110 },
+  { r: 124, g: 245, b: 196 },
+  { r: 255, g: 230, b: 109 },
+];
+
 function renderJoin() {
   app!.innerHTML = `
     <main class="join-screen">
@@ -259,6 +265,9 @@ function bindPoll() {
   }, 1000);
 }
 
+const STATIC_COLOR_CYCLE_TIME = 2400;
+const colorCycleTime = STATIC_COLOR_CYCLE_TIME / 2;
+
 function startLightCanvas() {
   const canvas = document.querySelector<HTMLCanvasElement>("#light-canvas");
   if (!canvas) return;
@@ -278,18 +287,29 @@ function startLightCanvas() {
   let time = 0;
 
   function frame(now: number) {
-    const delta = Math.min(now - lastFrame, 32);
+    const delta = Math.min(Math.max(now - lastFrame, 0), 32);
     lastFrame = now;
     time += delta;
 
-    const rowPosition = { Front: 0.8, Middle: 0.5, Back: 0.2 }[state.row];
-    const columnPosition = { Left: 0.2, Center: 0.5, Right: 0.8 }[state.column];
-    const phase = (time / 2200 + rowPosition * 0.18 + columnPosition * 0.12) % 1;
-    const pulse = state.calm ? 0.72 + 0.12 * Math.sin(time / 1800) : 0.65 + 0.35 * Math.max(0, 1 - (phase * 4) % 1);
-    const r = Math.round(111 + 90 * pulse);
-    const g = Math.round(211 - 40 * pulse);
-    const b = Math.round(255 - 20 * pulse);
-    const color = `rgb(${r}, ${g}, ${b})`;
+    let color: string;
+    if (state.calm) {
+      const position = (time / colorCycleTime) % strobeColors.length;
+      const current = strobeColors[Math.floor(position)];
+      const next = strobeColors[(Math.floor(position) + 1) % strobeColors.length];
+      const blend = position % 1;
+      const r = Math.round(current.r + (next.r - current.r) * blend);
+      const g = Math.round(current.g + (next.g - current.g) * blend);
+      const b = Math.round(current.b + (next.b - current.b) * blend);
+      color = `rgb(${r}, ${g}, ${b})`;
+    } else {
+      const periodMs = 500;
+      const flashMs = 220;
+      const phase = time % periodMs;
+      const flash = strobeColors[Math.floor(time / periodMs) % strobeColors.length];
+      color = phase < flashMs
+        ? `rgb(${flash.r}, ${flash.g}, ${flash.b})`
+        : palette.night;
+    }
 
     ctx!.setTransform(1, 0, 0, 1, 0, 0);
     ctx!.fillStyle = color;
