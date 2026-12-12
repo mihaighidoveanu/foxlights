@@ -86,8 +86,9 @@ Phones never flash when a message arrives. They flash at a time on a shared cloc
   - **Spiral:** a swirl of colour spins out from the middle of the crowd, like a galaxy.
   - **Giant heart:** the whole crowd forms one huge shape, seen from the stage or a drone. It needs precise areas, so it is best for smaller venues or ones with many small areas; the show director offers it only when the organizer's layout allows it.
   - **Lighters:** the room goes dark, then fills with warm flickering lights one by one. Quiet and emotional, made for slow songs.
-- **Which ones are offered:** each vote offers three showpieces that suit the current music. For example, Lighters and Ocean for a slow song, and Fireworks and Spiral for high energy. The show director picks them from the mood when the vote opens.
-- **Timing:** a vote opens on a fixed timer the organizer sets before the show (how often it opens and how long it stays open). While it is open, each area glows softly in the colour of the showpiece it is leaning toward.
+- **Which ones are offered:** each vote offers three showpieces that suit the current music. For example, Lighters and Ocean for a slow song, and Fireworks and Spiral for high energy.
+- **Listening first:** when the organizer's timer fires, the vote doesn't open straight away. The beat laptop first listens to the music for about 10 seconds and judges its mood (energy and brightness over that window). The show director then picks the three showpieces and opens the vote. Fans see nothing different during those seconds; the everyday show keeps running.
+- **Timing:** a vote opens on a fixed timer the organizer sets before the show (how often it opens and how long it stays open), after the listening window above. While it is open, each area glows softly in the colour of the showpiece it is leaning toward.
 - **When it plays:** after the vote closes, the winning showpiece plays from the next breakdown the laptop detects, for one stretch of the song (about one phrase). Then the music takes back over. If no breakdown arrives within a wait the organizer sets, it starts on the next bar line instead.
 - The operator keeps only safety and override controls: blackout, calm mode and tap tempo. What the operator screen shows is still open.
 
