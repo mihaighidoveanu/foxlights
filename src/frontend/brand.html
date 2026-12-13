@@ -368,7 +368,7 @@ function drawGrid(t, live) {
   const g = grid(), r = crowdRect(), w = cv.clientWidth;
   ctx.clearRect(0, 0, w, cv.clientHeight);
   if (r.w < 20 || r.h < 20) return; // not laid out yet
-  ctx.fillStyle = "#2a2540"; ctx.beginPath(); ctx.roundRect(r.x + r.w * 0.15, 6, r.w * 0.7, STAGE_H - 12, 6); ctx.fill();
+  ctx.fillStyle = "#3A332D"; ctx.beginPath(); ctx.roundRect(r.x + r.w * 0.15, 6, r.w * 0.7, STAGE_H - 12, 6); ctx.fill();
   ctx.fillStyle = "#dcd4ef"; ctx.font = "700 11px system-ui"; ctx.textAlign = "center"; ctx.fillText("STAGE", w / 2, STAGE_H / 2 + 4);
   const cw = r.w / g.cols, ch = r.h / g.rows, moves = live || draft.moves;
   const cells = g.event && Array.isArray(eventVenue.cells) ? eventVenue.cells : null; // squares outside the venue's outline stay empty
@@ -376,7 +376,7 @@ function drawGrid(t, live) {
     if (cells && cells[row] && cells[row][col] == null) continue;
     const x = (col + 0.5) / g.cols, y = (row + 0.5) / g.rows;
     const { color, k } = t == null ? { color: null, k: 0 } : lightAt(moves, t, x, y);
-    ctx.fillStyle = color ? hexScale(color, k * draft.brightness) : "#1b1828";
+    ctx.fillStyle = color ? hexScale(color, k * draft.brightness) : "#221D19";
     ctx.beginPath(); ctx.roundRect(r.x + col * cw + 2, r.y + row * ch + 2, Math.max(1, cw - 4), Math.max(1, ch - 4), Math.max(0, Math.min(8, cw / 6))); ctx.fill();
     ctx.strokeStyle = "#ffffff14"; ctx.stroke();
   }

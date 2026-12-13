@@ -130,7 +130,7 @@ function renderStage() {
   }
   const qr = document.querySelector<HTMLCanvasElement>("#join-qr");
   if (qr) {
-    void QRCode.toCanvas(qr, fanUrl, { width: 240, margin: 2, color: { dark: "#1e1b2e", light: "#ffffff" } })
+    void QRCode.toCanvas(qr, fanUrl, { width: 240, margin: 2, color: { dark: "#14110F", light: "#EFE8DC" } })
       .catch((error: unknown) => {
         console.error("Could not generate the join QR code:", error);
         const status = document.querySelector<HTMLElement>("#stage-status");
@@ -457,7 +457,7 @@ function renderStage() {
       const height = crowdCanvas.clientHeight;
       const now = clock.roomNow();
       context.clearRect(0, 0, width, height);
-      context.fillStyle = "#1e1b2e";
+      context.fillStyle = "#14110F";
       context.fillRect(0, 0, width, height);
       context.strokeStyle = "rgba(245,240,255,.12)";
       context.lineWidth = 1;

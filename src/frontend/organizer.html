@@ -437,7 +437,7 @@
       <aside class="card phone-card">
         <h2 id="dPrevTitle">On a phone</h2>
         <div class="phone" id="dPhone"><div id="dScreen"></div><div class="notch"></div><div class="cap" id="dCap"></div></div>
-        <canvas id="dCrowd" width="520" height="440" style="width:100%;max-width:260px;border-radius:12px;background:#0d0b16" hidden aria-label="The pattern on your venue: each dot is an area, stage at the top"></canvas>
+        <canvas id="dCrowd" width="520" height="440" style="width:100%;max-width:260px;border-radius:4px;background:#14110F" hidden aria-label="The pattern on your venue: each dot is an area, stage at the top"></canvas>
         <p class="says" id="dSays"></p>
       </aside>
     </section>
@@ -532,7 +532,7 @@ if (!KEY) {
 
 // ---------------------------------------------------------------- the join QR: one code for everyone, to copy or download
 $("joinLink").href = FAN_URL; $("joinLink").textContent = FAN_URL;
-QRCode.toCanvas($("joinQr"), FAN_URL, { width: 200, margin: 2, color: { dark: "#1e1b2e", light: "#ffffff" } }).catch(() => { $("joinLink").textContent = `${FAN_URL} (QR code failed)`; });
+QRCode.toCanvas($("joinQr"), FAN_URL, { width: 200, margin: 2, color: { dark: "#14110F", light: "#EFE8DC" } }).catch(() => { $("joinLink").textContent = `${FAN_URL} (QR code failed)`; });
 function flash(button, text) { const was = button.dataset.label || button.textContent; button.dataset.label = was; button.textContent = text; setTimeout(() => { button.textContent = was; }, 1600); }
 $("copyLink").onclick = async () => {
   try { await navigator.clipboard.writeText(FAN_URL); flash($("copyLink"), "Copied"); return; } catch {}
@@ -1003,7 +1003,7 @@ function drawCrowdPattern(now) {
   const t0 = now != null ? tempoNow(now) : null, bpm = t0 ? t0.bpm : 120, at = now ?? performance.now();
   const t = (at / (60000 / bpm)) % lengthOf(draft.moves);
   g.clearRect(0, 0, w, h);
-  g.fillStyle = "#2a2540"; g.fillRect(w * 0.15, 10, w * 0.7, 22);
+  g.fillStyle = "#3A332D"; g.fillRect(w * 0.15, 10, w * 0.7, 22);
   g.fillStyle = "#dcd4ef"; g.font = "700 16px system-ui"; g.textAlign = "center"; g.fillText("STAGE", w / 2, 27);
   if (venueGrid) {
     // the venue's grid, square by square (squares outside its outline left out)
@@ -1011,7 +1011,7 @@ function drawCrowdPattern(now) {
     for (let r = 0; r < rows; r += 1) for (let c = 0; c < cols; c += 1) {
       if (Array.isArray(cells) && cells[r] && cells[r][c] == null) continue;
       const { color, k } = lightAt(draft.moves, t, (c + 0.5) / cols, (r + 0.5) / rows);
-      g.fillStyle = color ? scaled(color, k * draft.brightness) : "#1b1828";
+      g.fillStyle = color ? scaled(color, k * draft.brightness) : "#221D19";
       g.fillRect(10 + c * cw + 1.5, top + r * chh + 1.5, cw - 3, chh - 3);
     }
     return;
@@ -1020,7 +1020,7 @@ function drawCrowdPattern(now) {
     const { color, k } = lightAt(draft.moves, t, a.map.x, a.map.y);
     const x = 20 + a.map.x * (w - 40), y = top + 20 + a.map.y * (h - top - 40);
     g.beginPath(); g.arc(x, y, 26, 0, Math.PI * 2);
-    g.fillStyle = color ? scaled(color, k * draft.brightness) : "#1b1828"; g.fill();
+    g.fillStyle = color ? scaled(color, k * draft.brightness) : "#221D19"; g.fill();
     g.strokeStyle = "#ffffff30"; g.stroke();
   }
 }
@@ -1120,19 +1120,19 @@ function fit(c) { const r = c.getBoundingClientRect(), dpr = devicePixelRatio ||
 let crowdBox = null;
 function drawCrowd(now) {
   const [x, w, h] = fit($("crowd"));
-  x.fillStyle = "#1e1b2e"; x.fillRect(0, 0, w, h);
+  x.fillStyle = "#14110F"; x.fillRect(0, 0, w, h);
   const sw = w * 0.5, sx = (w - sw) / 2;
-  x.fillStyle = "#3a2f5b"; x.fillRect(sx, 8, sw, 26);
-  x.fillStyle = "#b8aecf"; x.font = "12px system-ui"; x.textAlign = "center"; x.fillText("STAGE", w / 2, 26);
+  x.fillStyle = "#3A332D"; x.fillRect(sx, 8, sw, 26);
+  x.fillStyle = "#A89C8E"; x.font = "700 12px 'Schibsted Grotesk', system-ui"; x.textAlign = "center"; x.fillText("STAGE", w / 2, 26);
   const top = 48, bottom = h - 10, left = 10, right = w - 10;
   crowdBox = { top, bottom, left, right };
   x.strokeStyle = "rgba(245,240,255,.12)"; x.lineWidth = 1;
   if (!venueTab?.drawCrowdGrid(x, crowdBox)) for (let k = 1; k < 3; k++) { const gx = left + (right - left) * k / 3, gy = top + (bottom - top) * k / 3;
     x.beginPath(); x.moveTo(gx, top); x.lineTo(gx, bottom); x.stroke(); x.beginPath(); x.moveTo(left, gy); x.lineTo(right, gy); x.stroke(); }
   if (!clients.size) {
-    x.fillStyle = "#b8aecf"; x.font = "14px system-ui";
+    x.fillStyle = "#A89C8E"; x.font = "14px 'Schibsted Grotesk', system-ui";
     x.fillText(connected ? "No phones connected yet." : "Not connected to the show.", w / 2, (top + bottom) / 2);
-    if (connected) { x.font = "12px system-ui"; x.fillText(`Fans join at ${FAN_URL}`, w / 2, (top + bottom) / 2 + 20); }
+    if (connected) { x.font = "700 12px 'Schibsted Grotesk', system-ui"; x.fillText(`Fans join at ${FAN_URL}`, w / 2, (top + bottom) / 2 + 20); }
   }
   x.textAlign = "left";
   const size = Math.max(5, Math.min(12, Math.sqrt((right - left) * (bottom - top) * 0.5 / Math.max(1, clients.size)) * 0.6));
@@ -1147,7 +1147,7 @@ function drawCrowd(now) {
   x.shadowBlur = 0;
   const s = selected && clients.get(selected);
   if (s) { const px = left + s.x * (right - left), py = top + s.y * (bottom - top);
-    x.strokeStyle = "#7cf5c4"; x.lineWidth = 2; x.beginPath(); x.arc(px, py, size / 2 + 6, 0, Math.PI * 2); x.stroke(); }
+    x.strokeStyle = "#EFE8DC"; x.lineWidth = 2; x.beginPath(); x.arc(px, py, size / 2 + 6, 0, Math.PI * 2); x.stroke(); }
   const pattern = Object.entries(looks).sort((a, b) => b[1] - a[1])[0], t = now != null ? tempoNow(now) : null;
   $("crowdStats").innerHTML = `<span>Phones now: <b>${pattern ? esc(pattern[0]) : "-"}</b></span>` +
     (t ? `<span>The phones' beat: <b>${t.bpm.toFixed(1)} BPM</b></span>` : "") +
@@ -1167,7 +1167,7 @@ function drawLane(now) {
   const t0 = now - 4000, t1 = now + 3000, X = v => (v - t0) / (t1 - t0) * w;
   const rows = { heard: 34, pred: 90 };
   x.fillStyle = "#ffffff08"; x.fillRect(X(now), 0, w - X(now), h);
-  x.font = "11px system-ui"; x.fillStyle = "#b8aecf";
+  x.font = "11px 'Schibsted Grotesk', system-ui"; x.fillStyle = "#A89C8E";
   x.fillText("the AI heard", 4, rows.heard - 15); x.fillText("the phones' beat", 4, rows.pred - 17);
   x.fillText("past", 4, h - 2); x.fillText("future", w - 38, h - 2);
   const i = music && music.insight;

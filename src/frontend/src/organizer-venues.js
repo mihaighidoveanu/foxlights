@@ -120,21 +120,21 @@ const STYLE = `
   @media (max-width: 1100px) { .venues { grid-template-columns: 1fr 1fr; } .venues > :first-child { grid-column: 1 / -1; } }
   @media (max-width: 700px) { .venues { grid-template-columns: 1fr; } }
   /* the venue list, in the pattern designer's look (its own class: the designer binds every .piece) */
-  .v-item { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 14px; padding: 10px; margin: 8px 0; background: rgba(30, 27, 46, .4); color: var(--text); }
+  .v-item { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 4px; padding: 10px; margin: 8px 0; background: var(--black); color: var(--text); }
   .v-item.sel { border-color: var(--mint); }
   .v-item .ico { font-size: 22px; text-align: center; } .v-item .nm { font-weight: 800; } .v-item .sub2 { color: var(--dim); font-size: 12px; }
   .v-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
   .v-tools { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
   .v-tools .btn.on { border-color: var(--mint); color: var(--mint); background: rgba(124, 245, 196, .1); }
   .v-hint { margin: 0; min-height: 20px; color: #ffe66d; font-size: 13px; }
-  #vMap { height: 420px; border-radius: 14px; background: var(--inset); }
+  #vMap { height: 420px; border-radius: 4px; background: var(--inset); }
   #vMap.drawing { cursor: crosshair; }
-  .v-stage { background: #3a2f5b; color: var(--dim); text-align: center; font-size: 11px; font-weight: 800; letter-spacing: .1em; border-radius: 8px 8px 0 0; padding: 3px; margin: 10px auto 0; }
+  .v-stage { background: #3A332D; color: var(--dim); text-align: center; font-size: 11px; font-weight: 800; letter-spacing: .1em; border-radius: 0; padding: 3px; margin: 10px auto 0; }
   #vZones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
-  #vZones span { min-height: 46px; border-radius: 6px; display: grid; place-items: center; text-align: center; color: #1e1b2e; font-size: 12px; font-weight: 800; padding: 4px; }
-  #vZones span.none { background: rgba(245, 240, 255, .05); color: var(--dim); font-weight: 500; }
+  #vZones span { min-height: 46px; border-radius: 0; display: grid; place-items: center; text-align: center; color: #14110F; font-size: 12px; font-weight: 800; padding: 4px; }
+  #vZones span.none { background: rgba(239, 232, 220, .05); color: var(--dim); font-weight: 500; }
   #vGrid { display: grid; gap: 1px; margin: 0 auto; }
-  #vGrid i { aspect-ratio: 1; border-radius: 2px; background: rgba(245, 240, 255, .05); }
+  #vGrid i { aspect-ratio: 1; border-radius: 2px; background: rgba(239, 232, 220, .05); }
   .v-actions { display: grid; grid-template-columns: auto 1fr 1.4fr; gap: 8px; margin-top: 10px; }
   #vStatus.bad { color: var(--bad); }
   .leaflet-container { font: 12px system-ui; }
@@ -170,8 +170,8 @@ export function setupVenues({ root, key, onChange = () => {} }) {
   L.control.layers({ "Satellite": photo, "Streets": streets }, {}, { position: "topright" }).addTo(map);
   const gridLayer = L.layerGroup().addTo(map);
   const editLayer = L.layerGroup().addTo(map);
-  const dot = (color, size) => L.divIcon({ className: "", html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${color};border:2px solid #1e1b2e;box-shadow:0 0 6px #000"></div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
-  const stageIcon = L.divIcon({ className: "", html: '<div style="transform:translate(-50%,-50%);display:inline-block;padding:3px 8px;border-radius:8px;background:#ff7ac6;color:#1e1b2e;font:800 11px system-ui;letter-spacing:.1em;white-space:nowrap;box-shadow:0 0 8px #000;cursor:move">STAGE</div>', iconSize: [0, 0] });
+  const dot = (color, size) => L.divIcon({ className: "", html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${color};border:2px solid #14110F"></div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+  const stageIcon = L.divIcon({ className: "", html: '<div style="transform:translate(-50%,-50%);display:inline-block;padding:3px 8px;border-radius:0;background:#FF4FA3;color:#14110F;font:800 11px Schibsted Grotesk,system-ui;letter-spacing:.1em;white-space:nowrap;cursor:move">STAGE</div>', iconSize: [0, 0] });
 
   map.on("click", (e) => {
     if (!draft) return;
@@ -218,8 +218,8 @@ export function setupVenues({ root, key, onChange = () => {} }) {
     }
     // the thirds that make the fans' zones
     for (const k of [1, 2]) {
-      L.polyline([pt((g.rows * k) / 3, 0), pt((g.rows * k) / 3, g.cols)], { color: "#1e1b2e", weight: 2, opacity: 0.7, interactive: false }).addTo(gridLayer);
-      L.polyline([pt(0, (g.cols * k) / 3), pt(g.rows, (g.cols * k) / 3)], { color: "#1e1b2e", weight: 2, opacity: 0.7, interactive: false }).addTo(gridLayer);
+      L.polyline([pt((g.rows * k) / 3, 0), pt((g.rows * k) / 3, g.cols)], { color: "#14110F", weight: 2, opacity: 0.7, interactive: false }).addTo(gridLayer);
+      L.polyline([pt(0, (g.cols * k) / 3), pt(g.rows, (g.cols * k) / 3)], { color: "#14110F", weight: 2, opacity: 0.7, interactive: false }).addTo(gridLayer);
     }
     L.polyline([pt(0, 0), pt(0, g.cols)], { color: "#ff7ac6", weight: 5, interactive: false }).addTo(gridLayer);
     if (fit) {
