@@ -782,7 +782,7 @@ function onPoll(p) {
 async function startVote() {
   $("startVote").disabled = true;
   const [code, body] = await api("/api/organizer/votes", {}, { "X-Organizer-Key": KEY }).catch(() => [0, null]);
-  if (code === 202) { votePending = true; result = null; logEv("show", "vote called: listening to the music first"); }
+  if (code === 202) { votePending = true; result = null; logEv("show", "vote called"); }
   else { const msg = (body && body.error) || "Could not start the vote."; $("voteStatus").textContent = msg; logEv("warn", msg); }
 }
 
@@ -1153,7 +1153,7 @@ function renderVote(now) {
   $("startVote").disabled = !connected || open || votePending;
   if (!connected) $("voteStatus").textContent = "Not connected to the show.";
   else if (open) $("voteStatus").textContent = "Voting is open on the fans' phones. Votes can change until 10 s before the showpiece plays.";
-  else if (votePending) $("voteStatus").textContent = "Listening to the music first; the vote then opens on the fans' phones...";
+  else if (votePending) $("voteStatus").textContent = "Opening the vote on the fans' phones...";
   else $("voteStatus").textContent = `The next vote offers ${nextPair().pair.join(" or ")}.`;
   if (result && now != null) {
     const inS = Math.round((result.playsAt - now) / 1000);
