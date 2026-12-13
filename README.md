@@ -4,6 +4,7 @@ Every phone in the crowd becomes a pixel that dances on the beat. Fans scan a QR
 phone lights up, no app needed. An AI at the sound desk listens to the live music and sets the
 colour and rhythm, and the crowd votes on the showpieces that light up the whole venue.
 
+- [Demo video](https://drive.google.com/file/d/1PJ9BBiXzfz-gsEkTbTXDKdYLPjrkBsV4/view?usp=sharing)
 - [Pitch deck (PDF)](./docs/FoxLights_Pitch.pdf)
 - [Live demo](https://foxlights.up.railway.app)
 - [Sound-desk app installers](https://github.com/mihaighidoveanu/foxlights/releases/tag/ear-latest)
