@@ -530,6 +530,7 @@
 import QRCode from "qrcode";
 import { setupVenues } from "./src/organizer-venues.js";
 import { setupDashboard } from "./src/organizer-dashboard.js";
+import { madeUpCrowd, dotSize, drawPhone, drawSquares } from "./src/crowd-dots.js";
 import { STAGE_ID, withStage } from "./src/stage-param.ts";
 import { lightAt, lengthOf } from "../backend/src/patterns.mjs";
 
@@ -1058,24 +1059,15 @@ function drawCrowdPattern(now) {
   g.clearRect(0, 0, w, h);
   g.fillStyle = "#3A332D"; g.fillRect(w * 0.15, 10, w * 0.7, 22);
   g.fillStyle = "#dcd4ef"; g.font = "700 16px system-ui"; g.textAlign = "center"; g.fillText("STAGE", w / 2, 27);
-  if (venueGrid) {
-    // the venue's grid as points of light, one in the middle of each square (squares outside its outline left out)
-    const { rows, cols, cells } = venueGrid, cw = (w - 20) / cols, chh = (h - top - 10) / rows;
-    const rad = Math.max(2, Math.min(cw, chh) * 0.36);
-    for (let r = 0; r < rows; r += 1) for (let c = 0; c < cols; c += 1) {
-      if (Array.isArray(cells) && cells[r] && cells[r][c] == null) continue;
-      const { color, k } = lightAt(draft.moves, t, (c + 0.5) / cols, (r + 0.5) / rows);
-      g.beginPath(); g.arc(10 + (c + 0.5) * cw, top + (r + 0.5) * chh, rad, 0, Math.PI * 2);
-      g.fillStyle = color ? scaled(color, k * draft.brightness) : "#221D19"; g.fill();
-    }
-    return;
-  }
-  for (const a of venueAreas) {
-    const { color, k } = lightAt(draft.moves, t, a.map.x, a.map.y);
-    const x = 20 + a.map.x * (w - 40), y = top + 20 + a.map.y * (h - top - 40);
-    g.beginPath(); g.arc(x, y, 26, 0, Math.PI * 2);
-    g.fillStyle = color ? scaled(color, k * draft.brightness) : "#221D19"; g.fill();
-    g.strokeStyle = "#ffffff30"; g.stroke();
+  // a made-up crowd on the venue (its grid, or the 3 x 3 zones): each dot a phone, lit as its square's phones would be
+  const rows = venueGrid ? venueGrid.rows : 3, cols = venueGrid ? venueGrid.cols : 3, cells = venueGrid ? venueGrid.cells : null;
+  const box = { left: 10, top, right: w - 10, bottom: h - 10 };
+  drawSquares(g, rows, cols, cells, box);
+  const dots = madeUpCrowd(rows, cols, cells), size = dotSize(box.right - box.left, box.bottom - box.top, dots.length);
+  for (const d of dots) {
+    const { color, k } = lightAt(draft.moves, t, (d.square[1] + 0.5) / cols, (d.square[0] + 0.5) / rows);
+    const i = color ? k * draft.brightness : 0;
+    drawPhone(g, box.left + d.x * (box.right - box.left), box.top + d.y * (box.bottom - box.top), size, color ? scaled(color, 0.12 + 0.88 * i) : "#2A241F", color, i);
   }
 }
 function drawDesignPreview(now) {

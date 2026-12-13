@@ -271,6 +271,7 @@
 <script type="module">
 import { lightAt, lengthOf, MAX_BEATS } from "../backend/src/patterns.mjs";
 import { presetMoves, TRAILS } from "../backend/src/pattern-presets.mjs";
+import { madeUpCrowd, dotSize, drawPhone, drawSquares } from "./src/crowd-dots.js";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -372,14 +373,15 @@ function drawGrid(t, live) {
   ctx.fillStyle = "#dcd4ef"; ctx.font = "700 11px system-ui"; ctx.textAlign = "center"; ctx.fillText("STAGE", w / 2, STAGE_H / 2 + 4);
   const cw = r.w / g.cols, ch = r.h / g.rows, moves = live || draft.moves;
   const cells = g.event && Array.isArray(eventVenue.cells) ? eventVenue.cells : null; // squares outside the venue's outline stay empty
-  for (let row = 0; row < g.rows; row += 1) for (let col = 0; col < g.cols; col += 1) {
-    if (cells && cells[row] && cells[row][col] == null) continue;
-    const x = (col + 0.5) / g.cols, y = (row + 0.5) / g.rows;
+  // a made-up crowd on the venue: each dot a phone, lit as its square's phones would be
+  const box = { left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h };
+  drawSquares(ctx, g.rows, g.cols, cells, box);
+  const dots = madeUpCrowd(g.rows, g.cols, cells), size = dotSize(r.w, r.h, dots.length);
+  for (const d of dots) {
+    const x = (d.square[1] + 0.5) / g.cols, y = (d.square[0] + 0.5) / g.rows;
     const { color, k } = t == null ? { color: null, k: 0 } : lightAt(moves, t, x, y);
-    // the square, faintly, and a point of light in its middle: phones light up, not whole squares
-    ctx.strokeStyle = "#ffffff14"; ctx.beginPath(); ctx.roundRect(r.x + col * cw + 2, r.y + row * ch + 2, Math.max(1, cw - 4), Math.max(1, ch - 4), Math.max(0, Math.min(8, cw / 6))); ctx.stroke();
-    ctx.fillStyle = color ? hexScale(color, k * draft.brightness) : "#221D19";
-    ctx.beginPath(); ctx.arc(r.x + (col + 0.5) * cw, r.y + (row + 0.5) * ch, Math.max(2, Math.min(cw, ch) * 0.36), 0, Math.PI * 2); ctx.fill();
+    const i = color ? k * draft.brightness : 0;
+    drawPhone(ctx, r.x + d.x * r.w, r.y + d.y * r.h, size, color ? hexScale(color, 0.12 + 0.88 * i) : "#2A241F", color, i);
   }
   if (t == null) { // not playing: show where each move goes, faintly
     ctx.lineCap = "round"; ctx.lineJoin = "round";

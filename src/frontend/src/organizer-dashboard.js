@@ -1,3 +1,4 @@
+import { dotSize, drawPhone, drawSquares } from "./crowd-dots.js";
 // The organizer's Dashboard tab: every stage of the festival at once, each crowd lit as its phones are
 // right now, sized so all of them fit on one screen without scrolling. Clicking a stage opens its room control.
 
@@ -135,24 +136,19 @@ export function setupDashboard({ root, key, onOpen }) {
     g.fillStyle = "#A89C8E"; g.font = "700 11px 'Schibsted Grotesk', system-ui"; g.textAlign = "center"; g.fillText("STAGE", w / 2, 19);
     const top = 32, left = 8, right = w - 8, bottom = h - 8;
     const v = st.venue || {}, rows = v.rows || 3, cols = v.cols || 3;
-    const cw = (right - left) / cols, ch = (bottom - top) / rows, pad = Math.min(cw, ch) > 14 ? 1.5 : 0.5;
-    for (let r = 0; r < rows; r += 1) for (let k = 0; k < cols; k += 1) {
-      const area = Array.isArray(v.cells) && v.cells[r] ? v.cells[r][k] : `${r},${k}`;
-      if (area == null) continue; // outside the venue's outline
-      const look = now == null ? { color: "#221D19", i: 1 } : lookAt(st, now, { area, square: [r, k] });
-      // the square stays dark; a point of light in its middle shows what its phones show
-      g.fillStyle = "#1A1613";
-      g.fillRect(left + k * cw + pad, top + r * ch + pad, cw - pad * 2, ch - pad * 2);
-      if (look.i > 0.02) {
-        g.fillStyle = scaled(look.color, 0.12 + 0.88 * look.i);
-        g.beginPath(); g.arc(left + (k + 0.5) * cw, top + (r + 0.5) * ch, Math.max(1.5, Math.min(cw, ch) * 0.36), 0, Math.PI * 2); g.fill();
-      }
+    // the venue's squares faintly, and every phone where its fan stands, lit as that phone is
+    drawSquares(g, rows, cols, v.cells, { left, top, right, bottom });
+    const phones = st.clients || [], size = dotSize(right - left, bottom - top, phones.length);
+    if (!phones.length) {
+      g.fillStyle = "#A89C8E"; g.font = "12px 'Schibsted Grotesk', system-ui"; g.textAlign = "center";
+      g.fillText("No phones yet", w / 2, (top + bottom) / 2);
     }
-    // the phones themselves, where their fans stand
-    g.fillStyle = "rgba(20,17,15,.75)";
-    for (const p of st.clients || []) {
-      const x = left + Math.max(0, Math.min(1, p.x)) * (right - left), y = top + Math.max(0, Math.min(1, p.y)) * (bottom - top);
-      g.beginPath(); g.arc(x, y, 2.2, 0, Math.PI * 2); g.fill();
+    for (const p of phones) {
+      const px = Math.max(0, Math.min(1, p.x)), py = Math.max(0, Math.min(1, p.y));
+      const r = Math.min(rows - 1, Math.floor(py * rows)), k = Math.min(cols - 1, Math.floor(px * cols));
+      const area = p.area ?? (Array.isArray(v.cells) && v.cells[r] ? v.cells[r][k] : null);
+      const look = now == null ? { color: "#221D19", i: 1 } : lookAt(st, now, { area, square: [r, k] });
+      drawPhone(g, left + px * (right - left), top + py * (bottom - top), size, scaled(look.color, 0.12 + 0.88 * look.i), look.color, look.i);
     }
   }
 
