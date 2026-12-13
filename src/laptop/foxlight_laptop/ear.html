@@ -70,6 +70,7 @@
   <div class="light" id="showL"><div class="dot" id="showD"></div><div class="grow"><b>Show connection</b><span id="showT">-</span></div></div>
   <div class="light" id="procL"><div class="dot" id="procD"></div><div class="grow"><b>Digital processing</b><span id="procT">-</span></div></div>
 
+  <div class="msg" id="demoNow"></div>
   <details id="setup">
     <summary>Settings</summary>
     <label>Organizer key<input type="password" id="key" placeholder="paste the organizer key" autocomplete="off"></label>
@@ -86,6 +87,9 @@
     <label>Stages to light</label>
     <div class="row" id="stages"><span class="hint">Asking the show for its stages...</span></div>
     <div class="hint">The phones on every stage picked here follow this music. None picked: the main stage.</div>
+    <label>Demo stages</label>
+    <div id="demo"></div>
+    <div class="hint">For a demo, a stage not ticked above can play its own test song (silently), so each stage moves to different music in its own colours.</div>
     <button class="save" id="save">Save and listen</button> <span class="hint" id="saved"></span>
   </details>
 </div>
@@ -122,7 +126,12 @@ async function loadStages(saved) {
   const on = want.length ? want : ["main"];
   $("stages").innerHTML = list.map(x => `<label><input type="checkbox" value="${esc(x.id)}"${on.includes(x.id) ? " checked" : ""}> ${esc(x.name)}</label>`).join("");
   $("stages").querySelectorAll("input").forEach(b => b.addEventListener("change", () => { touched.add("stages"); autosave(); }));
+  const demo = touched.has("demo") ? pickedDemo() : (setup.settings.demo || {});
+  const opts = sel => `<option value="">Nothing</option>` + setup.songs.map(n => `<option${n === sel ? " selected" : ""}>${esc(n)}</option>`).join("");
+  $("demo").innerHTML = list.map(x => `<label class="demo-row">${esc(x.name)} plays<select data-stage="${esc(x.id)}">${opts(demo[x.id])}</select></label>`).join("");
+  $("demo").querySelectorAll("select").forEach(s => s.addEventListener("change", () => { touched.add("demo"); autosave(); }));
 }
+const pickedDemo = () => Object.fromEntries([...$("demo").querySelectorAll("select")].filter(s => s.value).map(s => [s.dataset.stage, s.value]));
 const pickedStages = () => [...$("stages").querySelectorAll("input:checked")].map(b => b.value);
 function fillDevices(want) {
   const names = setup.devices.map(d => d.name);
@@ -139,7 +148,7 @@ async function refreshDevices() {
 }
 function showSource() { const song = source() === "song"; $("songBox").hidden = !song; $("inputBox").hidden = song; }
 document.querySelectorAll("input[name=source]").forEach(r => r.onchange = showSource);
-const form = () => ({ key: $("key").value.trim(), source: source(), deviceName: $("device").value || null, song: $("song").value || null, playSong: $("playSong").checked, stages: pickedStages() });
+const form = () => ({ key: $("key").value.trim(), source: source(), deviceName: $("device").value || null, song: $("song").value || null, playSong: $("playSong").checked, stages: pickedStages(), demo: pickedDemo() });
 
 async function post(path, body) {
   const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
@@ -203,6 +212,7 @@ function render() {
   go.textContent = st.running ? "Stop" : "Start listening";
   go.classList.toggle("stop", st.running);
   if (!busy) $("msg").textContent = st.error ? `Stopped: ${st.error}` : st.songDone ? "The test song has ended. Press Stop, then Start, to play it again." : "";
+  $("demoNow").textContent = (st.demo || []).map(d => `${d.stage}: ${d.song || "starting"}${d.show === "connected" ? "" : " (connecting)"}${d.mood ? `, ${d.mood.name}` : ""}`).join("   ·   ");
   light("sound", st.health.sound); light("show", st.health.show); light("proc", st.health.processing);
   $("meter").style.width = `${st.running ? Math.min(1, Math.sqrt(st.level) * 2.2) * 100 : 0}%`;
   // open the settings by themselves only when a person must change something there

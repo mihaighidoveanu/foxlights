@@ -48,7 +48,8 @@ SILENT = 0.002         # below this level the input counts as silent
 # the live show: the Ear connects here unless told otherwise (FOXLIGHT_SHOW, or "Another show" in Settings)
 PRODUCTION = (os.environ.get("FOXLIGHT_SHOW") or "https://foxlights.up.railway.app").rstrip("/")
 DEFAULTS = {"server": PRODUCTION, "key": "", "source": "input", "deviceName": None, "song": None, "playSong": True, "autoStart": False,
-            "stages": []}  # which of the show's stages it lights; none picked means the main stage
+            "stages": [],  # which of the show's stages it lights; none picked means the main stage
+            "demo": {}}    # stage id -> test song it plays on its own (demo stages, silently, next to the main listening)
 RECONNECT_S = 2.0      # how often a lost sound input or show link is tried again
 WARM_UP_S = 20.0       # the AI's first readings after Start are slow; don't blame the laptop for them
 ASK_AFTER_S = 60.0     # a missing sound input is only put to the crew after this long
@@ -213,8 +214,12 @@ class Ear:
     it reopens the sound-desk input when its cable comes back, reconnects to the show
     when the internet returns, and retries the AI download until it succeeds."""
 
-    def __init__(self, feeling: bool = True):
+    def __init__(self, feeling: bool = True, shared: "Ear | None" = None):
         self.feeling = feeling
+        self.shared = shared            # a demo stage's ear borrows the main ear's AI
+        self.extras: list = []          # the demo stages' ears, each playing its own test song
+        self.demo_stage: str | None = None
+        self.think_lock = shared.think_lock if shared else threading.Lock()  # one reading at a time on this laptop
         self.tracker = self.listener = None
         self.models = "not loaded"      # not loaded | loading | ready | error: ...
         self.models_lock = threading.Lock()
@@ -261,10 +266,15 @@ class Ear:
                 print(f"AI not ready ({self.models}); trying again in 30 s", flush=True)
                 await asyncio.sleep(30)
 
+    def _locked(self, fn, *args):
+        with self.think_lock:
+            return fn(*args)
+
     # ------------------------------------------------------------ start / stop
     async def start(self, settings: dict) -> None:
         if self.running:
             return
+        await self._start_extras(settings)
         # without a show address it still listens, so the crew can check the sound and the AI first;
         # the Show connection light then asks for the address and key
         if settings.get("source") == "song" and not settings.get("song"):
@@ -277,7 +287,23 @@ class Ear:
         self.running = True
         self.task = asyncio.create_task(self._run(dict(settings)))
 
+    async def _start_extras(self, settings: dict) -> None:
+        """Demo stages: each plays its own test song into its own stage, silently, beside the main listening."""
+        if self.shared:
+            return
+        main_stages = set(stages_of(settings))
+        for stage, song in (settings.get("demo") or {}).items():
+            if not song or stage in main_stages or song not in songs():
+                continue
+            extra = Ear(self.feeling, shared=self)
+            extra.demo_stage = stage
+            await extra.start({**settings, "source": "song", "song": song, "playSong": False, "stages": [stage], "demo": {}})
+            self.extras.append(extra)
+
     async def stop(self) -> None:
+        for extra in self.extras:
+            await extra.stop()
+        self.extras = []
         self.running = False
         if self.task:
             self.task.cancel()
@@ -291,8 +317,10 @@ class Ear:
         loop = asyncio.get_running_loop()
         tasks = []
         try:
-            while self.models != "ready":          # wait for the AI (keep_models keeps trying)
+            while (self.shared or self).models != "ready":   # wait for the AI (keep_models keeps trying)
                 await asyncio.sleep(0.5)
+            if self.shared:
+                self.tracker, self.listener, self.models = self.shared.tracker, self.shared.listener, "ready"
             self.ring = Ring()
             self.source = Source(self.ring, settings)
             await loop.run_in_executor(None, self.source.start)
@@ -407,10 +435,10 @@ class Ear:
                 continue
             n += 1
             t = time.monotonic()
-            heard, bars = await loop.run_in_executor(None, self.tracker.read, audio, end)
+            heard, bars = await loop.run_in_executor(None, self._locked, self.tracker.read, audio, end)
             grid = keeper.update(fit_grid(heard, bars), now=end)
             if self.listener and n % FEEL_EVERY == 1:
-                feelings.append(await loop.run_in_executor(None, self.listener.read, audio, SR))
+                feelings.append(await loop.run_in_executor(None, self._locked, self.listener.read, audio, SR))
             mood = combine(read_mood(audio, SR), smooth_feelings(feelings))
             think = (time.monotonic() - t) * 1000
             prev = self.state["thinkMs"]
@@ -519,7 +547,9 @@ class Ear:
         st = self.state
         return {"now": now, "running": self.running, "models": self.models, "error": self.error, "level": round(level, 4),
                 "health": self.health(), "grid": st["grid"], "mood": st["mood"], "songDone": st["songDone"],
-                "thinkMs": st["thinkMs"], "behind": st["behind"]}
+                "thinkMs": st["thinkMs"], "behind": st["behind"],
+                "demo": [{"stage": e.demo_stage, "song": e.state["label"],
+                          "show": e.state["show"], "mood": e.state["mood"], "grid": e.state["grid"]} for e in self.extras]}
 
 
 def stages_of(settings: dict) -> list[str]:
@@ -541,6 +571,8 @@ def apply(s: dict, body: dict) -> dict:
     for k in ("source", "deviceName", "song", "playSong"):
         if k in body:
             s[k] = body[k]
+    if isinstance(body.get("demo"), dict):
+        s["demo"] = {str(k): str(v) for k, v in body["demo"].items() if isinstance(v, str) and v}
     if isinstance(body.get("stages"), list):
         s["stages"] = [str(x) for x in body["stages"] if isinstance(x, str) and x][:10]
     if body.get("key"):
