@@ -1,9 +1,15 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><title>FoxLights Ear</title>
-<style>html,body{margin:0;height:100%;background:#17151f;color:#ece9f5;font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+<html><head><meta charset="utf-8"><title>Foxlight Ear</title>
+<style>html,body{margin:0;height:100%;background:#14110F;color:#EFE8DC;font:15px/1.45 "Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif}
 .c{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:24px}
-.d{width:22px;height:22px;border-radius:50%;background:#f7b389;animation:p 1s ease-in-out infinite}@keyframes p{50%{opacity:.25}}
-small{color:#9d97b5}</style></head>
-<body><div class="c"><div class="d"></div><b id="t">Starting FoxLights Ear...</b><small id="s">This takes a few seconds.</small></div>
+.fox{width:96px;height:auto;animation:p 0.9s ease-in-out infinite}@keyframes p{40%{transform:translateY(-8px)}}
+b{font:900 34px/0.9 "Big Shoulders Display",Impact,"Arial Narrow Bold",sans-serif;text-transform:uppercase;letter-spacing:.01em}
+small{color:#A89C8E}</style></head>
+<body><div class="c"><svg xmlns="http://www.w3.org/2000/svg" viewBox="-100 -110 200 180" class="fox" aria-hidden="true"><g><g transform="scale(1,1)"><path d="M-22 -52 Q-70 -50 -92 -84 Q-52 -96 -6 -60 Z" fill="#FF6A2B" stroke="#FF6A2B" stroke-width="12" stroke-linejoin="round"/>
+<path d="M-28 -60 Q-60 -62 -78 -82 Q-50 -86 -16 -64 Z" fill="#B83A12" stroke="#B83A12" stroke-width="5" stroke-linejoin="round"/></g><g transform="scale(-1,1)"><path d="M-22 -52 Q-70 -50 -92 -84 Q-52 -96 -6 -60 Z" fill="#FF6A2B" stroke="#FF6A2B" stroke-width="12" stroke-linejoin="round"/>
+<path d="M-28 -60 Q-60 -62 -78 -82 Q-50 -86 -16 -64 Z" fill="#B83A12" stroke="#B83A12" stroke-width="5" stroke-linejoin="round"/></g>
+<ellipse cx="0" cy="0" rx="72" ry="62" fill="#FF6A2B"/>
+<path d="M-68 8 Q-56 58 0 62 Q56 58 68 8 Q40 24 0 20 Q-40 24 -68 8 Z" fill="#EFE8DC"/>
+<path d="M-44 -28 Q-30 -40 -16 -30 M44 -28 Q30 -40 16 -30" stroke="#14110F" stroke-width="6" fill="none" stroke-linecap="round"/><ellipse cx="-28" cy="-4" rx="11" ry="14" fill="#14110F"/><circle cx="-24" cy="-9" r="4.5" fill="#fff"/><circle cx="-31" cy="3" r="1.8" fill="#fff"/><ellipse cx="28" cy="-4" rx="11" ry="14" fill="#14110F"/><circle cx="32" cy="-9" r="4.5" fill="#fff"/><circle cx="25" cy="3" r="1.8" fill="#fff"/><path d="M-8 10 Q0 6 8 10 Q4 18 0 18 Q-4 18 -8 10 Z" fill="#14110F" stroke="#14110F" stroke-width="3" stroke-linejoin="round"/><path d="M-24 18 Q-24 54 0 54 Q24 54 24 18 Q0 24 -24 18 Z" fill="#14110F" stroke="#14110F" stroke-width="4" stroke-linejoin="round"/><path d="M-14 42 Q0 34 14 42 Q12 52 0 52 Q-12 52 -14 42 Z" fill="#FF4FA3"/></g></svg><b id="t">Waking up the Ear...</b><small id="s">This takes a few seconds.</small></div>
 <script>const q=new URLSearchParams(location.search);if(q.get("t"))document.getElementById("t").textContent=q.get("t");if(q.get("s"))document.getElementById("s").textContent=q.get("s");</script>
 </body></html>

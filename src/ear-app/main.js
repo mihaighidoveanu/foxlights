@@ -77,7 +77,7 @@ async function startService() {
     if (quitting) return;
     // self-repair: start it again; it starts listening by itself if it was listening before
     restarts += 1;
-    splash("Restarting FoxLights Ear...", restarts > 3 ? "It keeps stopping. If this goes on, restart the laptop." : "It stopped unexpectedly and is starting again.");
+    splash("The Ear is getting back up...", restarts > 3 ? "It keeps stopping. If this goes on, restart the laptop." : "It stopped unexpectedly and is starting again.");
     setTimeout(startService, Math.min(10_000, 1_000 * restarts));
   });
 }
@@ -97,7 +97,7 @@ function isListening() {
 function createWindow() {
   win = new BrowserWindow({
     width: 480, height: 900, minWidth: 380, minHeight: 480,
-    title: "FoxLights Ear", backgroundColor: "#17151f",
+    title: "Foxlight Ear", backgroundColor: "#14110F",
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
   });
   // right-click in a text box offers Paste, for people who don't use keyboard shortcuts
@@ -116,14 +116,14 @@ function createWindow() {
       const { response } = await dialog.showMessageBox(win, {
         type: "warning", buttons: ["Keep listening", "Stop and quit"], defaultId: 0, cancelId: 0,
         message: "Stop the lights following the music?",
-        detail: "FoxLights Ear is listening. If you quit, the crowd's phones stop following the music.",
+        detail: "The Foxlight Ear is listening. If you quit, the crowd's phones stop following the music.",
       });
       if (response !== 1) return;
     }
     quitting = true;
     app.quit();
   });
-  splash("Starting FoxLights Ear...");
+  splash("Waking up the Ear...");
 }
 
 app.whenReady().then(() => {
