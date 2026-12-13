@@ -1252,9 +1252,8 @@ p {
     grid-template-columns: minmax(0, 1.08fr) minmax(280px, 0.92fr);
     grid-template-areas:
       "brand brand"
-      "subtitle subtitle"
       "picker options";
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     align-items: stretch;
     column-gap: clamp(24px, 4vw, 48px);
     row-gap: 14px;

@@ -163,8 +163,6 @@ function renderJoin() {
             <h1 id="join-title">Turn your phone into a light</h1>
           </div>
         </header>
-        ${document.documentElement.dataset.deviceType === "phone" ? "" : `<p class="subtitle">Tell us where you're standing so your phone lights up with the people around you.</p>`}
-
         <div class="picker" aria-label="Where you're standing">
           <div class="picker-heading"><span>Where are you standing?</span></div>
           ${venue ? `<p class="picker-hint venue-name">${escapeHtml(venue.name)}</p>` : ""}
@@ -181,11 +179,6 @@ function renderJoin() {
         </div>
 
         <aside class="join-options">
-          <div class="notice">
-            <span class="notice-icon" aria-hidden="true">i</span>
-            <p>The stage operator controls calm mode. The show uses smooth light fades; skip it if you are sensitive to changing light.</p>
-          </div>
-
           <button class="join-button" id="join-button" type="button">
             <span>Join the show</span>
             <span aria-hidden="true">→</span>
