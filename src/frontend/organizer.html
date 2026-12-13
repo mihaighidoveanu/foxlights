@@ -960,8 +960,9 @@ function fillForm() {
   // a moving crowd pattern is drawn on the brand's page; here the organizer sees it on their own venue
   const moving = !!(draft.moves && draft.moves.length);
   $("dColours").closest("label").hidden = moving; $("dBeats").closest("label").hidden = moving;
-  $("dPhone").hidden = moving; $("dCrowd").hidden = !moving;
-  $("dPrevTitle").textContent = moving ? "On your venue" : "On a phone";
+  // every showpiece plays on the venue's crowd as soon as it is picked; a simple one also shows a single phone
+  $("dPhone").hidden = moving; $("dCrowd").hidden = false;
+  $("dPrevTitle").textContent = moving ? "On your venue" : "On a phone and on your venue";
   renderColours(); describe();
 }
 function renderColours() {
@@ -1064,10 +1065,12 @@ const loadVenue = () => fetch("/api/venue").then(r => r.json()).then(b => {
   venueGrid = b && b.venue && Number.isInteger(b.venue.rows) && Number.isInteger(b.venue.cols) && b.venue.rows * b.venue.cols > 9 ? b.venue : null;
 }).catch(() => {});
 loadVenue(); setInterval(loadVenue, 10000);
-function drawCrowdPattern(now) {
+/** The crowd on the venue, each phone lit as `lightOf(x, y)` says: { color, i } with i from 0 to 1. */
+function drawCrowdPattern(now, lightOf) {
   const c = $("dCrowd"), g = c.getContext("2d"), w = c.width, h = c.height, top = 40;
   const t0 = now != null ? tempoNow(now) : null, bpm = t0 ? t0.bpm : 120, at = now ?? performance.now();
-  const t = (at / (60000 / bpm)) % lengthOf(draft.moves);
+  const t = draft.moves && draft.moves.length ? (at / (60000 / bpm)) % lengthOf(draft.moves) : 0;
+  lightOf ??= (x, y) => { const { color, k } = lightAt(draft.moves, t, x, y); return { color, i: color ? k * draft.brightness : 0 }; };
   g.clearRect(0, 0, w, h);
   g.fillStyle = "#3A332D"; g.fillRect(w * 0.15, 10, w * 0.7, 22);
   g.fillStyle = "#dcd4ef"; g.font = "700 16px system-ui"; g.textAlign = "center"; g.fillText("STAGE", w / 2, 27);
@@ -1077,8 +1080,7 @@ function drawCrowdPattern(now) {
   drawSquares(g, rows, cols, cells, box);
   const dots = madeUpCrowd(rows, cols, cells), size = dotSize(box.right - box.left, box.bottom - box.top, dots.length);
   for (const d of dots) {
-    const { color, k } = lightAt(draft.moves, t, (d.square[1] + 0.5) / cols, (d.square[0] + 0.5) / rows);
-    const i = color ? k * draft.brightness : 0;
+    const { color, i } = lightOf((d.square[1] + 0.5) / cols, (d.square[0] + 0.5) / rows);
     drawPhone(g, box.left + d.x * (box.right - box.left), box.top + d.y * (box.bottom - box.top), size, color ? scaled(color, 0.12 + 0.88 * i) : "#2A241F", color, i);
   }
 }
@@ -1092,6 +1094,7 @@ function drawDesignPreview(now) {
   const c = draft.colors[n % draft.colors.length] || "#FFFFFF";
   $("dScreen").style.background = scaled(c, i);
   $("dCap").textContent = `${draft.icon || ""} ${draft.label || "New showpiece"} · ${Math.round(bpm)} BPM`;
+  drawCrowdPattern(now, () => ({ color: c, i })); // every phone in the crowd pulses together
 }
 
 // ---------------------------------------------------------------- buttons
