@@ -1,4 +1,6 @@
 beat-this==1.1.0      # the AI beat model (CPJKU, MIT); pulls in torch, torchaudio, soxr
+onnxruntime           # the lighter engine that runs the beat model (steadier on a busy laptop)
+onnx                  # converts the beat model for it, once, on first run
 soundfile
 sounddevice           # audio input from the mixer or the mic
 websockets

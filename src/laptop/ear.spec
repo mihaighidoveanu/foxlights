@@ -7,7 +7,7 @@ datas, binaries, hidden = [("foxlight_laptop/ear.html", "foxlight_laptop")], [],
 for song in ["Brain Dance.mp3", "Choice.ogg"]:
     datas.append((f"../../visualiser/{song}", "songs"))
 datas.append(("../../visualiser/CREDITS.md", "songs"))
-for pkg in ["beat_this", "soundfile", "sounddevice", "soxr", "rotary_embedding_torch", "einops"]:
+for pkg in ["beat_this", "soundfile", "sounddevice", "soxr", "rotary_embedding_torch", "einops", "onnxruntime", "onnx"]:
     try:
         d, b, h = collect_all(pkg)
         datas += d; binaries += b; hidden += h

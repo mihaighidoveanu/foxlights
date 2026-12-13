@@ -6,6 +6,10 @@ Listens to the live music (the mixer's line out, or the laptop mic as a fallback
 
 [Beat This!](https://github.com/CPJKU/beat_this) by Foscarin, Schlüter and Widmer (JKU Linz, ISMIR 2024), MIT licence. We use the **small** checkpoint (about 8 MB, downloaded on first run from JKU's cloud). `--model final0` switches to the large one (about 78 MB).
 
+It runs on [ONNX Runtime](https://onnxruntime.ai), a lighter engine than PyTorch: the same beats (checked on 75 clips from 5 songs), and much steadier when other apps keep the laptop busy. On a 2020 Intel MacBook Pro with every core taken by other programs, the slowest beat reading fell from 1.5-2.7 s on PyTorch to 0.5-0.9 s. On first run the model is converted once (about 30 s on that Mac) and kept in `~/.cache/foxlight`; if that fails, PyTorch runs it as before. The CLAP mood AI still runs on PyTorch.
+
+On show day, the laptop keeps up best plugged in, with other apps (browsers, virtual machines) closed; open the organizer screen on another device.
+
 About once a second the laptop re-listens to the last 10 seconds, takes the AI's beats and bar lines, and fits a steady grid to them that it extends into the future (the phones need each beat about 1.5 s ahead). Small wobbles are ignored, a real change must be heard twice in a row, and readings at double or half speed are folded into one speed (80 to 160 BPM) so the lights never flip between the two.
 
 ## Run
