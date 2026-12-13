@@ -70,3 +70,24 @@ export function simulatedPhones(stageId, venue) {
   }
   return phones;
 }
+
+// With ?debug=true the Forest and Beach stages also play a song, as if the beat laptop were listening to
+// "Strength of the Titans" (Kevin MacLeod, CC BY): its tempo, and the colours and mood our beat and mood AI
+// gave it (src/laptop/tools/visualise.py on visualiser/Strength of the Titans.mp3: 125 BPM in 4, intense and
+// dark, CLAP: dark). Only on this screen, like the phones.
+const TITANS = {
+  bpm: 125, bpb: 4,
+  palette: ["#522183", "#78289f", "#bc2fad"],
+  insight: { name: "intense and dark", source: "Strength of the Titans (simulated)", showpieces: ["Fireworks", "Lighters"],
+    reason: "Intense and dark: Fireworks or Lighters", loudness: 0.8, intensity: 0.87, brightness: 0.7, energy: 0.85,
+    feelings: { joyful: 0.07, epic: 0.14, dark: 0.78, calm: 0, tender: 0.01 }, barKnown: true, thinkMs: 200 },
+};
+
+/** The simulated song's beat and mood for stage `stageId`, shaped as the room sends them; null outside debug or on Main. */
+export function simulatedSong(stageId) {
+  if (!DEBUG || !SIMULATED_STAGES.has(stageId)) return null;
+  return {
+    tempos: [{ bpm: TITANS.bpm, b0: 0, bpb: TITANS.bpb }],
+    music: { seen: true, lastAt: Infinity, timeoutMs: 4000, bpm: TITANS.bpm, mood: { palette: TITANS.palette, feeling: "dark" }, insight: { ...TITANS.insight } },
+  };
+}

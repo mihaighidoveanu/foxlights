@@ -1,4 +1,4 @@
-import { dotSize, drawPhone, drawSquares, simulatedPhones } from "./crowd-dots.js";
+import { dotSize, drawPhone, drawSquares, simulatedPhones, simulatedSong } from "./crowd-dots.js";
 // The organizer's Dashboard tab: every stage of the festival at once, each crowd lit as its phones are
 // right now, sized so all of them fit on one screen without scrolling. Clicking a stage opens its room control.
 
@@ -81,6 +81,8 @@ export function setupDashboard({ root, key, onOpen }) {
       for (const st of stages) { // ?debug=true: made-up phones on Forest and Beach (never Main, kept for the demo)
         const sims = simulatedPhones(st.id, st.venue);
         if (sims.length) { st.clients = [...(st.clients || []), ...sims]; st.phones += sims.length; }
+        const song = simulatedSong(st.id); // and the simulated song: Strength of the Titans
+        if (song) { st.tempos = song.tempos; st.music = song.music; }
       }
       loaded = true;
       render();
