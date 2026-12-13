@@ -376,9 +376,10 @@ function drawGrid(t, live) {
     if (cells && cells[row] && cells[row][col] == null) continue;
     const x = (col + 0.5) / g.cols, y = (row + 0.5) / g.rows;
     const { color, k } = t == null ? { color: null, k: 0 } : lightAt(moves, t, x, y);
+    // the square, faintly, and a point of light in its middle: phones light up, not whole squares
+    ctx.strokeStyle = "#ffffff14"; ctx.beginPath(); ctx.roundRect(r.x + col * cw + 2, r.y + row * ch + 2, Math.max(1, cw - 4), Math.max(1, ch - 4), Math.max(0, Math.min(8, cw / 6))); ctx.stroke();
     ctx.fillStyle = color ? hexScale(color, k * draft.brightness) : "#221D19";
-    ctx.beginPath(); ctx.roundRect(r.x + col * cw + 2, r.y + row * ch + 2, Math.max(1, cw - 4), Math.max(1, ch - 4), Math.max(0, Math.min(8, cw / 6))); ctx.fill();
-    ctx.strokeStyle = "#ffffff14"; ctx.stroke();
+    ctx.beginPath(); ctx.arc(r.x + (col + 0.5) * cw, r.y + (row + 0.5) * ch, Math.max(2, Math.min(cw, ch) * 0.36), 0, Math.PI * 2); ctx.fill();
   }
   if (t == null) { // not playing: show where each move goes, faintly
     ctx.lineCap = "round"; ctx.lineJoin = "round";

@@ -140,8 +140,13 @@ export function setupDashboard({ root, key, onOpen }) {
       const area = Array.isArray(v.cells) && v.cells[r] ? v.cells[r][k] : `${r},${k}`;
       if (area == null) continue; // outside the venue's outline
       const look = now == null ? { color: "#221D19", i: 1 } : lookAt(st, now, { area, square: [r, k] });
-      g.fillStyle = look.i <= 0.02 ? "#1A1613" : scaled(look.color, 0.12 + 0.88 * look.i);
+      // the square stays dark; a point of light in its middle shows what its phones show
+      g.fillStyle = "#1A1613";
       g.fillRect(left + k * cw + pad, top + r * ch + pad, cw - pad * 2, ch - pad * 2);
+      if (look.i > 0.02) {
+        g.fillStyle = scaled(look.color, 0.12 + 0.88 * look.i);
+        g.beginPath(); g.arc(left + (k + 0.5) * cw, top + (r + 0.5) * ch, Math.max(1.5, Math.min(cw, ch) * 0.36), 0, Math.PI * 2); g.fill();
+      }
     }
     // the phones themselves, where their fans stand
     g.fillStyle = "rgba(20,17,15,.75)";
