@@ -47,7 +47,6 @@ MIN_AUDIO_S = 4.0
 SILENT = 0.002         # below this level the input counts as silent
 # the live show: the Ear connects here unless told otherwise (FOXLIGHT_SHOW, or "Another show" in Settings)
 PRODUCTION = (os.environ.get("FOXLIGHT_SHOW") or "https://foxlights.up.railway.app").rstrip("/")
-OLD_ADDRESSES = {"https://foxlight-production.up.railway.app"}  # moved; saved settings with it follow the show
 DEFAULTS = {"server": PRODUCTION, "key": "", "source": "input", "deviceName": None, "song": None, "playSong": True, "autoStart": False,
             "stages": []}  # which of the show's stages it lights; none picked means the main stage
 RECONNECT_S = 2.0      # how often a lost sound input or show link is tried again
@@ -60,8 +59,7 @@ def load_settings() -> dict:
         s = {**DEFAULTS, **json.loads(SETTINGS.read_text())}
     except Exception:
         s = dict(DEFAULTS)
-    if not s.get("server") or str(s["server"]).rstrip("/") in OLD_ADDRESSES:
-        s["server"] = PRODUCTION
+    s["server"] = PRODUCTION  # no address to type: always the live show (an old saved one is ignored)
     return s
 
 
@@ -540,16 +538,14 @@ def show_stages(server: str) -> list[dict]:
 
 def apply(s: dict, body: dict) -> dict:
     """Settings from the window onto the saved ones (an empty key keeps the saved key)."""
-    for k in ("server", "source", "deviceName", "song", "playSong"):
+    for k in ("source", "deviceName", "song", "playSong"):
         if k in body:
             s[k] = body[k]
     if isinstance(body.get("stages"), list):
         s["stages"] = [str(x) for x in body["stages"] if isinstance(x, str) and x][:10]
     if body.get("key"):
         s["key"] = str(body["key"]).strip()
-    s["server"] = str(s.get("server") or "").strip().rstrip("/") or PRODUCTION  # empty: the live show
-    if "://" not in s["server"]:
-        s["server"] = "https://" + s["server"]
+    s["server"] = PRODUCTION  # always the live show (FOXLIGHT_SHOW changes it, for testing only)
     return s
 
 

@@ -41,8 +41,6 @@
   .meter { height: 8px; background: var(--soot); overflow: hidden; margin-top: 6px; }
   .meter div { height: 100%; width: 0; background: var(--pool); transition: width .15s; }
   details { border-top: 3px solid var(--bone); background: var(--soot); padding: 12px 14px; margin-top: 18px; }
-  details.other-show { border-top: 1px solid var(--smoke, #3A332D); background: transparent; padding: 10px 0 0; margin: 14px 0 10px; }
-  details.other-show summary { font: 700 14px/1.2 var(--font-body); text-transform: none; letter-spacing: 0; color: var(--dim, #A89C8E); }
   summary { cursor: pointer; font: 800 22px/1 var(--font-poster); text-transform: uppercase; letter-spacing: .02em; }
   label { display: block; color: var(--dust); font-size: 13px; margin-top: 10px; }
   input[type=text], input[type=password], select { display: block; width: 100%; font: inherit; color: var(--bone); background: var(--black); border: 1px solid var(--smoke); border-radius: 4px; padding: 8px 10px; margin-top: 4px; }
@@ -88,11 +86,6 @@
     <label>Stages to light</label>
     <div class="row" id="stages"><span class="hint">Asking the show for its stages...</span></div>
     <div class="hint">The phones on every stage picked here follow this music. None picked: the main stage.</div>
-    <details class="other-show">
-      <summary>Another show (for testing)</summary>
-      <label>Show address<input type="text" id="server" placeholder="leave empty for the live show"></label>
-      <div class="hint">Leave empty to connect to the live FoxLights show.</div>
-    </details>
     <button class="save" id="save">Save and listen</button> <span class="hint" id="saved"></span>
   </details>
 </div>
@@ -109,7 +102,6 @@ const touched = new Set();
 async function loadSetup() {
   setup = await (await fetch("/api/setup")).json();
   const s = setup.settings;
-  if (!touched.has("server")) $("server").value = s.server && s.server !== setup.production ? s.server : "";
   $("keyHint").textContent = s.hasKey ? "A key is saved. Leave this empty to keep it." : "";
   fillDevices(touched.has("device") ? $("device").value : s.deviceName || "");
   const pick = touched.has("song") ? $("song").value : s.song;
@@ -147,7 +139,7 @@ async function refreshDevices() {
 }
 function showSource() { const song = source() === "song"; $("songBox").hidden = !song; $("inputBox").hidden = song; }
 document.querySelectorAll("input[name=source]").forEach(r => r.onchange = showSource);
-const form = () => ({ server: $("server").value.trim(), key: $("key").value.trim(), source: source(), deviceName: $("device").value || null, song: $("song").value || null, playSong: $("playSong").checked, stages: pickedStages() });
+const form = () => ({ key: $("key").value.trim(), source: source(), deviceName: $("device").value || null, song: $("song").value || null, playSong: $("playSong").checked, stages: pickedStages() });
 
 async function post(path, body) {
   const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
@@ -186,7 +178,7 @@ function autosave() {
     } catch (e) { $("saved").textContent = e.message; }
   }, 600);
 }
-["server", "key", "device", "song", "playSong"].forEach(id => {
+["key", "device", "song", "playSong"].forEach(id => {
   const mark = () => { touched.add(id); autosave(); };
   $(id).addEventListener("input", mark); $(id).addEventListener("change", mark);
 });

@@ -57,7 +57,7 @@ export function simulatedPhones(stageId, venue) {
   if (!DEBUG || !SIMULATED_STAGES.has(stageId)) return [];
   const rows = venue && Number.isInteger(venue.rows) ? venue.rows : 3, cols = venue && Number.isInteger(venue.cols) ? venue.cols : 3;
   const cells = venue && Array.isArray(venue.cells) ? venue.cells : null;
-  const total = stageId === "forest" ? 700 : 2000; // a different crowd on each stage
+  const total = stageId === "forest" ? 726 : 2517; // a different crowd on each stage
   let seed = stageId === "forest" ? 11 : 23;
   const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   const squares = [];
