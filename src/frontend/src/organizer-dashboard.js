@@ -1,4 +1,4 @@
-import { dotSize, drawPhone, drawSquares } from "./crowd-dots.js";
+import { dotSize, drawPhone, drawSquares, simulatedPhones } from "./crowd-dots.js";
 // The organizer's Dashboard tab: every stage of the festival at once, each crowd lit as its phones are
 // right now, sized so all of them fit on one screen without scrolling. Clicking a stage opens its room control.
 
@@ -78,6 +78,10 @@ export function setupDashboard({ root, key, onOpen }) {
       const r = await fetch("/api/organizer/stages", { headers: { "X-Organizer-Key": key }, cache: "no-store" });
       if (!r.ok) throw new Error();
       stages = (await r.json()).stages;
+      for (const st of stages) { // ?debug=true: made-up phones on Forest and Beach (never Main, kept for the demo)
+        const sims = simulatedPhones(st.id, st.venue);
+        if (sims.length) { st.clients = [...(st.clients || []), ...sims]; st.phones += sims.length; }
+      }
       loaded = true;
       render();
     } catch {

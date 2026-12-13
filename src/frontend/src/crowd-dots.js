@@ -41,3 +41,32 @@ export function drawSquares(g, rows, cols, cells, { left, top, right, bottom }) 
     g.fillRect(left + c * cw + pad, top + r * ch + pad, cw - pad * 2, ch - pad * 2);
   }
 }
+
+// ------------------------------------------------------------------ ?debug=true: simulated phones
+// For trying the organizer view without a crowd: with ?debug=true in the address, the Forest and Beach
+// stages get made-up phones standing all over their venue. The Main stage is kept for the demo, so it
+// only ever shows real phones. Nothing is sent to the show: the phones exist only on this screen.
+
+export const DEBUG = new URLSearchParams(location.search).get("debug") === "true";
+const SIMULATED_STAGES = new Set(["forest", "beach"]);
+
+/** Made-up phones for stage `stageId` on its venue ({rows, cols, cells}), as the room lists real ones. None outside debug or on Main. */
+export function simulatedPhones(stageId, venue) {
+  if (!DEBUG || !SIMULATED_STAGES.has(stageId)) return [];
+  const rows = venue && Number.isInteger(venue.rows) ? venue.rows : 3, cols = venue && Number.isInteger(venue.cols) ? venue.cols : 3;
+  const cells = venue && Array.isArray(venue.cells) ? venue.cells : null;
+  const total = stageId === "forest" ? 140 : 90; // a different crowd on each stage
+  let seed = stageId === "forest" ? 11 : 23;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const squares = [];
+  for (let r = 0; r < rows; r += 1) for (let c = 0; c < cols; c += 1) if (!cells || (cells[r] && cells[r][c] != null)) squares.push([r, c]);
+  if (!squares.length) return [];
+  const phones = [];
+  for (let i = 0; i < total; i += 1) {
+    // crowds bunch up towards the stage: favour the front rows
+    const [r, c] = squares[Math.floor(Math.pow(rand(), 1.4) * squares.length)];
+    phones.push({ cid: `sim-${stageId}-${i}`, simulated: true, x: (c + 0.1 + 0.8 * rand()) / cols, y: (r + 0.1 + 0.8 * rand()) / rows,
+      area: cells ? cells[r][c] : null, square: [r, c] });
+  }
+  return phones;
+}

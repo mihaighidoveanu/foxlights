@@ -530,7 +530,7 @@
 import QRCode from "qrcode";
 import { setupVenues } from "./src/organizer-venues.js";
 import { setupDashboard } from "./src/organizer-dashboard.js";
-import { madeUpCrowd, dotSize, drawPhone, drawSquares } from "./src/crowd-dots.js";
+import { madeUpCrowd, dotSize, drawPhone, drawSquares, simulatedPhones } from "./src/crowd-dots.js";
 import { STAGE_ID, withStage } from "./src/stage-param.ts";
 import { lightAt, lengthOf } from "../backend/src/patterns.mjs";
 
@@ -622,6 +622,7 @@ function onRoom(m) {
       const before = clients.size;
       clients.clear();
       for (const c of m.clients) if (c && typeof c.cid === "string" && typeof c.x === "number" && typeof c.y === "number") clients.set(c.cid, { cid: c.cid, pixel: c.pixel, x: c.x, y: c.y, area: c.area || null, square: Array.isArray(c.square) ? c.square : null });
+      for (const c of simPhones) clients.set(c.cid, c); // ?debug=true on Forest or Beach
       if (roomSeen && clients.size !== before) logEv("room", `${clients.size} phone${clients.size === 1 ? "" : "s"} connected`);
       if (selected && !clients.has(selected)) selected = null;
       if (!selected && clients.size) selected = clients.keys().next().value;
@@ -668,11 +669,20 @@ function onMusic(m) {
 }
 
 // ---------------------------------------------------------------- which phone the preview shows
-const loadAreaNames = () => fetch(withStage("/api/venue")).then(r => r.json()).then(v => { areaNames = {}; for (const a of v.areas || []) areaNames[a.id] = a.name; renderPicker(true); }).catch(() => {});
+// with ?debug=true, the Forest and Beach stages get made-up phones on their venue (never Main, kept for the demo)
+let simPhones = [];
+const loadAreaNames = () => fetch(withStage("/api/venue")).then(r => r.json()).then(v => {
+  areaNames = {}; for (const a of v.areas || []) areaNames[a.id] = a.name;
+  for (const c of simPhones) clients.delete(c.cid);
+  simPhones = simulatedPhones(STAGE_ID || "main", v.venue);
+  for (const c of simPhones) clients.set(c.cid, c);
+  if (!selected && clients.size) selected = clients.keys().next().value;
+  renderPicker(true);
+}).catch(() => {});
 loadAreaNames();
 // the Venues tab (src/organizer-venues.js); when the venue in use changes, the crowd map and phone names follow
 const venueTab = KEY ? setupVenues({ root: $("tabVenue"), key: KEY, onChange: loadAreaNames }) : null;
-const phoneName = c => `Phone ${c.pixel ?? c.cid}${c.area ? ` · ${areaNames[c.area] || c.area}` : ""}`;
+const phoneName = c => `${c.simulated ? `Simulated phone ${Number(c.cid.split("-").pop()) + 1}` : `Phone ${c.pixel ?? c.cid}`}${c.area ? ` · ${areaNames[c.area] || c.area}` : ""}`;
 let pickerKey = "";
 function renderPicker(force) {
   const list = [...clients.values()].sort((a, b) => (a.pixel ?? 0) - (b.pixel ?? 0));
