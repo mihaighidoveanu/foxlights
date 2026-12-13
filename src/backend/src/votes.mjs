@@ -50,7 +50,9 @@ export function createVotes({ now, settings, music, nextPhraseAtOrAfter, phraseM
   let poll = null; // the latest poll, any status
   let count = 0;
 
-  function trigger() {
+  let manual = false; // the organizer called this one: no waiting beyond what fans need to vote
+  function trigger(byOrganizer = false) {
+    manual = byOrganizer;
     phase = "listening";
     triggeredAt = now();
     lastTriggerAt = triggeredAt;
@@ -59,10 +61,12 @@ export function createVotes({ now, settings, music, nextPhraseAtOrAfter, phraseM
   function playTime(openAt) {
     const s = settings();
     const earliest = openAt + s.voteOpenMinMs + LOCK_BEFORE_PLAY_MS;
-    const latest = triggeredAt + s.maxBreakdownWaitMs;
+    // a vote the organizer calls plays as soon as fans have had time to vote: at a breakdown the AI
+    // predicts within the next phrase, or on the next phrase line; a timed one may wait for a breakdown
+    const latest = manual ? earliest + phraseMs(earliest) : triggeredAt + s.maxBreakdownWaitMs;
     const predicted = music()?.nextBreakdownAt;
     if (Number.isFinite(predicted) && predicted >= earliest && predicted <= latest) return predicted;
-    return nextPhraseAtOrAfter(Math.max(latest, earliest));
+    return nextPhraseAtOrAfter(manual ? earliest : Math.max(latest, earliest));
   }
 
   function open() {
@@ -152,13 +156,14 @@ export function createVotes({ now, settings, music, nextPhraseAtOrAfter, phraseM
         const due = lastTriggerAt === null ? s.voteEveryMs : lastTriggerAt + s.voteEveryMs;
         if (t >= due) trigger();
       }
-      if (phase === "listening" && t >= triggeredAt + s.listenMs) open();
+      // the beat laptop listens all along, so a vote the organizer calls opens at once
+      if (phase === "listening" && (manual || t >= triggeredAt + s.listenMs)) open();
       if (phase === "open" && t >= poll.locksAt) lock();
     },
-    /** Organizer: start a vote now (listening first). */
+    /** Organizer: start a vote now: it opens at once and plays as soon as fans have voted. */
     startNow() {
       if (phase !== "idle") throw new VoteError(409, "A vote is already under way.");
-      trigger();
+      trigger(true);
       this.tick();
     },
     current: () => (poll && phase === "open" ? view(poll, null) : null),
