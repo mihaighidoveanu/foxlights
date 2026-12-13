@@ -9,5 +9,5 @@ colour and rhythm, and the crowd votes on the showpieces that light up the whole
 - [Live demo](https://foxlights.up.railway.app)
 - [Sound-desk app installers](https://github.com/mihaighidoveanu/foxlights/releases/tag/ear-latest)
 - [Setup: run it yourself](./SETUP.md)
-- [How we worked with Claude (conversation history)](./docs/ai_usage_conversations/claude/miha_ghidoveanu.md)
-- [How we worked with Copilot (conversation summary)](./docs/ai_usage_conversations/copilot/ai-conversation-summary.md)
+- [How we worked with Claude (conversation history)](./docs/ai_usage/claude/mihai_ghidoveanu.md)
+- [How we worked with Copilot (conversation summary)](./docs/ai_usage/copilot/ai-conversation-summary.md)
