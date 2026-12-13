@@ -28,7 +28,7 @@ export class VoteError extends Error {
 const validVoter = (v) => typeof v === "string" && v.length >= 8 && v.length <= 128;
 
 /** A vote option from one of the organizer's showpieces (the fan app reads label, color, speed). */
-function optionFrom(s) {
+export function optionFrom(s) {
   return {
     id: s.id,
     label: s.label,
