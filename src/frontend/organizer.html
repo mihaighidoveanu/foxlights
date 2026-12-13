@@ -532,7 +532,7 @@
 import QRCode from "qrcode";
 import { setupVenues } from "./src/organizer-venues.js";
 import { setupDashboard } from "./src/organizer-dashboard.js";
-import { madeUpCrowd, dotSize, drawPhone, drawSquares, simulatedPhones } from "./src/crowd-dots.js";
+import { madeUpCrowd, dotSize, drawPhone, drawSquares, simulatedPhones, shown } from "./src/crowd-dots.js";
 import { STAGE_ID, withStage } from "./src/stage-param.ts";
 import { lightAt, lengthOf } from "../backend/src/patterns.mjs";
 
@@ -1205,7 +1205,7 @@ function drawCrowd(now) {
     const px = left + c.x * (right - left), py = top + c.y * (bottom - top);
     const look = now != null ? phoneLook(c, now) : { color: "#222222", i: 1, what: "-" };
     looks[look.what] = (looks[look.what] || 0) + 1;
-    x.fillStyle = scaled(look.color, 0.12 + 0.88 * look.i); x.shadowColor = look.color; x.shadowBlur = glow ? 12 * look.i : 0;
+    x.fillStyle = scaled(look.color, shown(look.i)); x.shadowColor = look.color; x.shadowBlur = glow ? 12 * look.i : 0;
     x.beginPath(); x.arc(px, py, size / 2, 0, Math.PI * 2); x.fill();
   }
   x.shadowBlur = 0;

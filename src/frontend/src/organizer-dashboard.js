@@ -1,4 +1,4 @@
-import { dotSize, drawPhone, drawSquares, simulatedPhones } from "./crowd-dots.js";
+import { dotSize, drawPhone, drawSquares, simulatedPhones, shown } from "./crowd-dots.js";
 // The organizer's Dashboard tab: every stage of the festival at once, each crowd lit as its phones are
 // right now, sized so all of them fit on one screen without scrolling. Clicking a stage opens its room control.
 
@@ -152,7 +152,7 @@ export function setupDashboard({ root, key, onOpen }) {
       const r = Math.min(rows - 1, Math.floor(py * rows)), k = Math.min(cols - 1, Math.floor(px * cols));
       const area = p.area ?? (Array.isArray(v.cells) && v.cells[r] ? v.cells[r][k] : null);
       const look = now == null ? { color: "#221D19", i: 1 } : lookAt(st, now, { area, square: [r, k] });
-      drawPhone(g, left + px * (right - left), top + py * (bottom - top), size, scaled(look.color, 0.12 + 0.88 * look.i), look.color, look.i);
+      drawPhone(g, left + px * (right - left), top + py * (bottom - top), size, scaled(look.color, shown(look.i)), look.color, look.i);
     }
   }
 

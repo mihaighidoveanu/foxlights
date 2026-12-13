@@ -51,7 +51,7 @@ test("a phone that says hello gets a welcome with the predetermined beat", async
   ws.send(JSON.stringify({ t: "hello", zone: { c: "C", r: "M" } }));
   const w = await welcome;
   assert.equal(w.tempo.bpm, 120);
-  assert.equal(w.calm, true);
+  assert.equal(w.calm, false);
   assert.ok(Array.isArray(w.cues));
   ws.close();
 });

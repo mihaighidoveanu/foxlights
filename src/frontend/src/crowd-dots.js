@@ -22,6 +22,10 @@ export function madeUpCrowd(rows, cols, cells, total = 420) {
   return dots;
 }
 
+/** How bright to draw a phone that shines at `i` (0..1): a small dot on a dark screen needs a lift to read as lit,
+ * so a gentle glow (calm mode peaks at 0.3) still shows its colour. */
+export const shown = (i) => 0.3 + 0.7 * Math.sqrt(Math.max(0, Math.min(1, i)));
+
 /** How big a phone's dot is, so `n` of them fill a w x h crowd without crowding (as on Room control). */
 export const dotSize = (w, h, n) => Math.max(3, Math.min(12, Math.sqrt((w * h * 0.5) / Math.max(1, n)) * 0.6));
 

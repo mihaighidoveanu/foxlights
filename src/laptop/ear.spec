@@ -4,7 +4,7 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas, binaries, hidden = [("foxlight_laptop/ear.html", "foxlight_laptop")], [], []
 # short test songs for demos (CC BY, see visualiser/CREDITS.md)
-for song in ["Brain Dance.mp3", "Choice.ogg", "Strength of the Titans.mp3", "There is Romance.mp3"]:
+for song in ["Brain Dance.mp3", "Choice.ogg", "Strength of the Titans.mp3", "There is Romance.mp3", "Cloud Dancer.mp3"]:
     datas.append((f"../../visualiser/{song}", "songs"))
 datas.append(("../../visualiser/CREDITS.md", "songs"))
 for pkg in ["beat_this", "soundfile", "sounddevice", "soxr", "rotary_embedding_torch", "einops", "onnxruntime", "onnx"]:
