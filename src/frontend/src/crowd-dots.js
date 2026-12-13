@@ -27,9 +27,11 @@ export const dotSize = (w, h, n) => Math.max(3, Math.min(12, Math.sqrt((w * h * 
 
 /** One phone: a dot in `fill`, glowing in `glow` as bright as `k` (0..1). */
 export function drawPhone(g, x, y, size, fill, glow, k) {
-  g.fillStyle = fill; g.shadowColor = glow || "transparent"; g.shadowBlur = glow ? 10 * k : 0;
+  // the glow is costly to draw: only on small, crowd-sized dots it is skipped (thousands of phones stay smooth)
+  const shine = glow && size >= 6;
+  g.fillStyle = fill; g.shadowColor = shine ? glow : "transparent"; g.shadowBlur = shine ? 10 * k : 0;
   g.beginPath(); g.arc(x, y, size / 2, 0, Math.PI * 2); g.fill();
-  g.shadowBlur = 0;
+  if (shine) g.shadowBlur = 0;
 }
 
 /** The venue's squares, faintly, so the crowd's shape shows behind the phones. */
@@ -55,7 +57,7 @@ export function simulatedPhones(stageId, venue) {
   if (!DEBUG || !SIMULATED_STAGES.has(stageId)) return [];
   const rows = venue && Number.isInteger(venue.rows) ? venue.rows : 3, cols = venue && Number.isInteger(venue.cols) ? venue.cols : 3;
   const cells = venue && Array.isArray(venue.cells) ? venue.cells : null;
-  const total = stageId === "forest" ? 140 : 90; // a different crowd on each stage
+  const total = stageId === "forest" ? 700 : 2000; // a different crowd on each stage
   let seed = stageId === "forest" ? 11 : 23;
   const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   const squares = [];
@@ -71,23 +73,3 @@ export function simulatedPhones(stageId, venue) {
   return phones;
 }
 
-// With ?debug=true the Forest and Beach stages also play a song, as if the beat laptop were listening to
-// "Strength of the Titans" (Kevin MacLeod, CC BY): its tempo, and the colours and mood our beat and mood AI
-// gave it (src/laptop/tools/visualise.py on visualiser/Strength of the Titans.mp3: 125 BPM in 4, intense and
-// dark, CLAP: dark). Only on this screen, like the phones.
-const TITANS = {
-  bpm: 125, bpb: 4,
-  palette: ["#522183", "#78289f", "#bc2fad"],
-  insight: { name: "intense and dark", source: "Strength of the Titans (simulated)", showpieces: ["Fireworks", "Lighters"],
-    reason: "Intense and dark: Fireworks or Lighters", loudness: 0.8, intensity: 0.87, brightness: 0.7, energy: 0.85,
-    feelings: { joyful: 0.07, epic: 0.14, dark: 0.78, calm: 0, tender: 0.01 }, barKnown: true, thinkMs: 200 },
-};
-
-/** The simulated song's beat and mood for stage `stageId`, shaped as the room sends them; null outside debug or on Main. */
-export function simulatedSong(stageId) {
-  if (!DEBUG || !SIMULATED_STAGES.has(stageId)) return null;
-  return {
-    tempos: [{ bpm: TITANS.bpm, b0: 0, bpb: TITANS.bpb }],
-    music: { seen: true, lastAt: Infinity, timeoutMs: 4000, bpm: TITANS.bpm, mood: { palette: TITANS.palette, feeling: "dark" }, insight: { ...TITANS.insight } },
-  };
-}
