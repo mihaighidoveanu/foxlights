@@ -88,7 +88,7 @@ const state = {
 };
 
 const palette = {
-  night: "#1E1B2E",
+  night: "#14110F",
   plum: "#3A2F5B",
   dusk: "#5B4B8A",
   mist: "#F5F0FF",
@@ -156,9 +156,9 @@ function renderJoin() {
     <main class="join-screen">
       <section class="join-card" aria-labelledby="join-title">
         <header class="brand">
-          <img class="brand-mascot" src="/val.svg" alt="Val, the FoxLight mascot" />
+          <img class="brand-mascot" src="/fox/fox-chill.svg" alt="Val, the Foxlight fox" />
           <div>
-            <p class="eyebrow"><span class="brand-mark" aria-hidden="true">F</span>FoxLight</p>
+            <p class="eyebrow">Foxlight</p>
             <h1 id="join-title">Turn your phone into a light</h1>
           </div>
         </header>
@@ -170,7 +170,7 @@ function renderJoin() {
           ${state.areaId && !state.showPicker ? spotSummaryHtml() : ""}
           ${canLocate && !(state.areaId && !state.showPicker) ? `
           <button class="location-button find-spot" id="use-location" type="button" ${state.locating ? "disabled" : ""}>
-            ${state.locating ? "Finding your spot…" : "📍 Find my spot"}
+            ${state.locating ? "Finding your spot…" : "Find my spot"}
           </button>
           <p class="picker-hint">Only your area is shared, never your location.</p>` : ""}
           ${state.locationMessage ? `<p class="picker-hint spot-message" id="location-status" role="status">${escapeHtml(state.locationMessage)}</p>` : ""}
@@ -343,7 +343,7 @@ function renderReady() {
     <main class="ready-screen">
       ${renderShowMenu()}
       <section class="ready-card">
-        <img class="ready-mascot" src="/val.svg" alt="" />
+        <img class="ready-mascot" src="/fox/fox-dance.svg" alt="" />
         <div class="ready-ring" role="img" aria-label="Your assigned pixel ${state.pixel}">
           <span>Your pixel</span>
           <strong>#${state.pixel}</strong>
@@ -739,7 +739,7 @@ function renderPoll() {
   return `
     <section class="poll-card" aria-labelledby="poll-title">
       <div class="poll-topline">
-        <img src="/val.svg" alt="" />
+        <img src="/fox/fox-cheer.svg" alt="" />
         <div>
           <span class="poll-eyebrow"><i class="live-dot" aria-hidden="true"></i>Val asks · ${votingOpen ? "Vote for the pulse rhythm" : "Closing"}</span>
           <h2 id="poll-title">${escapeHtml(poll.question)}</h2>

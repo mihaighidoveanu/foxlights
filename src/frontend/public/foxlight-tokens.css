@@ -1,0 +1,75 @@
+/* Foxlight · Gig poster
+   Fonts (put in <head>):
+   <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Schibsted+Grotesk:ital,wght@0,400..800;1,400..800&display=swap" rel="stylesheet"> */
+:root {
+  --font-poster: "Big Shoulders Display", Impact, sans-serif; /* capitals, 28px and up */
+  --font-body: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
+
+  /* Paper and black (warm, never pure) */
+  --black: #14110F;     /* the page */
+  --soot: #221D19;      /* tappable surfaces */
+  --smoke: #3A332D;     /* rules and outlines */
+  --bone: #EFE8DC;      /* words, paper */
+  --bone-2: #CFC6B8;    /* body text on black */
+  --dust: #A89C8E;      /* quiet text */
+
+  /* Festival skin: the paper and ink colours below change per festival (house values shown).
+     Everything else (fox, fonts, shapes, voice) never changes. */
+  /* Four inks: flat, no gradients, no glow */
+  --fox: #FF6A2B;       /* the one main action */
+  --pink: #FF4FA3;      /* votes, brand moments */
+  --sun: #FFE14D;       /* countdowns, heads-up */
+  --pool: #2BB3A8;      /* all good */
+  --on-ink: #14110F;    /* text on any ink */
+
+  /* The fox is always this orange, whatever the festival's skin */
+  --fox-fur: #FF6A2B;
+
+  /* Showpieces own two inks */
+  --fireworks-1: var(--pink); --fireworks-2: var(--sun);
+  --ocean-1: var(--pool);     --ocean-2: var(--bone);
+  --lighters-1: var(--fox);   --lighters-2: var(--sun);
+
+  /* Shape: mostly square, like print */
+  --radius-0: 0;        /* posters, tags, wristbands */
+  --radius-1: 4px;      /* buttons, fields */
+  --radius-phone: 30px; /* only for drawn phones */
+  --rule: 1px solid var(--smoke);
+  --rule-heavy: 3px solid var(--bone);
+  --offset-shadow: 6px 6px 0 var(--pink); /* misprint, max one per screen */
+
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
+  --space-5: 24px; --space-6: 40px; --space-7: 64px; --space-8: 112px;
+
+  /* Motion: snap, never bounce */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur-ui: 120ms;
+  --dur-screen: 240ms;
+
+  /* Example skins (set on <html data-skin="...">) live in a separate block:
+     [data-skin="seaside"] { --black:#10233F; --bone:#F6EFDF; --dust:#A9B5C8; --pink:#F7C948; --sun:#FF7A59; --smoke:#2C4466; }
+     [data-skin="forest"]  { --black:#1B2517; --bone:#F1EBD9; --dust:#ADB59E; --pink:#C7F25C; --sun:#F29E4C; --smoke:#35432F; } */
+
+  /* Drop-in for the names style.css already uses */
+  --color-night: var(--black);
+  --surface-card: var(--soot);
+  --surface-inset: var(--black);
+  --color-mint: var(--pool);
+  --color-muted: var(--dust);
+  --border-subtle: var(--smoke);
+  --radius-card: var(--radius-1);
+  --shadow-card: none;
+
+  font-family: var(--font-body);
+  color: var(--bone);
+  background: var(--black);
+}
+
+/* Poster capitals and grain, shared by every Foxlight screen */
+.poster { font-family: var(--font-poster); font-weight: 900; text-transform: uppercase; letter-spacing: 0.01em; line-height: 0.92; }
+.grain { position: relative; isolation: isolate; }
+.grain::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0.07;
+  background-image: radial-gradient(var(--bone) 0.6px, transparent 0.8px);
+  background-size: 5px 5px;
+}
