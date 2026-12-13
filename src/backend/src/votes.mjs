@@ -16,6 +16,8 @@ import { createShowpieces, speedOf, DEFAULT_SHOWPIECES } from "./showpieces.mjs"
  */
 
 export const LOCK_BEFORE_PLAY_MS = 10_000;
+/** A vote the organizer calls plays its winner this long after they press (fans vote for the first 15 s). */
+export const CALLED_PLAY_MS = 25_000;
 const GRACE_MS = 500;
 
 /** The showpieces every show starts with (the organizer can change the list). */
@@ -59,14 +61,13 @@ export function createVotes({ now, settings, music, nextPhraseAtOrAfter, phraseM
   }
 
   function playTime(openAt) {
+    if (manual) return triggeredAt + CALLED_PLAY_MS;
     const s = settings();
     const earliest = openAt + s.voteOpenMinMs + LOCK_BEFORE_PLAY_MS;
-    // a vote the organizer calls plays as soon as fans have had time to vote: at a breakdown the AI
-    // predicts within the next phrase, or on the next phrase line; a timed one may wait for a breakdown
-    const latest = manual ? earliest + phraseMs(earliest) : triggeredAt + s.maxBreakdownWaitMs;
+    const latest = triggeredAt + s.maxBreakdownWaitMs;
     const predicted = music()?.nextBreakdownAt;
     if (Number.isFinite(predicted) && predicted >= earliest && predicted <= latest) return predicted;
-    return nextPhraseAtOrAfter(manual ? earliest : Math.max(latest, earliest));
+    return nextPhraseAtOrAfter(Math.max(latest, earliest));
   }
 
   function open() {
@@ -160,7 +161,7 @@ export function createVotes({ now, settings, music, nextPhraseAtOrAfter, phraseM
       if (phase === "listening" && (manual || t >= triggeredAt + s.listenMs)) open();
       if (phase === "open" && t >= poll.locksAt) lock();
     },
-    /** Organizer: start a vote now: it opens at once and plays as soon as fans have voted. */
+    /** Organizer: start a vote now: it opens at once and the winner plays CALLED_PLAY_MS later. */
     startNow() {
       if (phase !== "idle") throw new VoteError(409, "A vote is already under way.");
       trigger(true);
