@@ -85,6 +85,9 @@
       <div class="hint">The sound desk's spare output goes into this laptop (an audio interface or the line-in). Watch the meter move with the music.</div></div>
     <div id="songBox" hidden><label>Test song<select id="song"></select></label>
       <div class="row"><label><input type="checkbox" id="playSong" checked> Play it through this laptop's speakers</label></div></div>
+    <label>Stages to light</label>
+    <div class="row" id="stages"><span class="hint">Asking the show for its stages...</span></div>
+    <div class="hint">The phones on every stage picked here follow this music. None picked: the main stage.</div>
     <details class="other-show">
       <summary>Another show (for testing)</summary>
       <label>Show address<input type="text" id="server" placeholder="leave empty for the live show"></label>
@@ -116,7 +119,19 @@ async function loadSetup() {
   if (!touched.has("source")) document.querySelector(`input[name=source][value=${s.source === "song" ? "song" : "input"}]`).checked = true;
   showSource();
   if (!s.hasKey) $("setup").open = true;
+  loadStages(s.stages || []);
 }
+// the show's stages, as checkboxes (asked from the show; just the main stage if it can't be reached)
+async function loadStages(saved) {
+  const want = touched.has("stages") ? pickedStages() : saved;
+  let list = [];
+  try { list = (await (await fetch("/api/stages")).json()).stages || []; } catch {}
+  if (!list.length) list = [{ id: "main", name: "Main stage" }];
+  const on = want.length ? want : ["main"];
+  $("stages").innerHTML = list.map(x => `<label><input type="checkbox" value="${esc(x.id)}"${on.includes(x.id) ? " checked" : ""}> ${esc(x.name)}</label>`).join("");
+  $("stages").querySelectorAll("input").forEach(b => b.addEventListener("change", () => { touched.add("stages"); autosave(); }));
+}
+const pickedStages = () => [...$("stages").querySelectorAll("input:checked")].map(b => b.value);
 function fillDevices(want) {
   const names = setup.devices.map(d => d.name);
   const list = `<option value="">The laptop's default input</option>` + setup.devices.map(d => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join("")
@@ -132,7 +147,7 @@ async function refreshDevices() {
 }
 function showSource() { const song = source() === "song"; $("songBox").hidden = !song; $("inputBox").hidden = song; }
 document.querySelectorAll("input[name=source]").forEach(r => r.onchange = showSource);
-const form = () => ({ server: $("server").value.trim(), key: $("key").value.trim(), source: source(), deviceName: $("device").value || null, song: $("song").value || null, playSong: $("playSong").checked });
+const form = () => ({ server: $("server").value.trim(), key: $("key").value.trim(), source: source(), deviceName: $("device").value || null, song: $("song").value || null, playSong: $("playSong").checked, stages: pickedStages() });
 
 async function post(path, body) {
   const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });

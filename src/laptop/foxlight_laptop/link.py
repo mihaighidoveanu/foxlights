@@ -5,14 +5,17 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+import urllib.parse
 
 from .clock import ClockSync
 
 
 class StageLink:
-    def __init__(self, server: str, key: str):
+    def __init__(self, server: str, key: str, stage: str | None = None):
         base = server.rstrip("/").replace("https://", "wss://").replace("http://", "ws://")
         self.url = f"{base}/ws?role=stage&key={key}"
+        if stage and stage != "main":            # the main stage is the show's default
+            self.url += f"&stage={urllib.parse.quote(stage)}"
         self.clock = ClockSync()
         self.ws = None
         self._id = 0

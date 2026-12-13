@@ -25,6 +25,7 @@ import http.server
 import threading
 import time
 import urllib.parse
+import urllib.request
 import webbrowser
 from pathlib import Path
 
@@ -47,7 +48,8 @@ SILENT = 0.002         # below this level the input counts as silent
 # the live show: the Ear connects here unless told otherwise (FOXLIGHT_SHOW, or "Another show" in Settings)
 PRODUCTION = (os.environ.get("FOXLIGHT_SHOW") or "https://foxlights.up.railway.app").rstrip("/")
 OLD_ADDRESSES = {"https://foxlight-production.up.railway.app"}  # moved; saved settings with it follow the show
-DEFAULTS = {"server": PRODUCTION, "key": "", "source": "input", "deviceName": None, "song": None, "playSong": True, "autoStart": False}
+DEFAULTS = {"server": PRODUCTION, "key": "", "source": "input", "deviceName": None, "song": None, "playSong": True, "autoStart": False,
+            "stages": []}  # which of the show's stages it lights; none picked means the main stage
 RECONNECT_S = 2.0      # how often a lost sound input or show link is tried again
 WARM_UP_S = 20.0       # the AI's first readings after Start are slow; don't blame the laptop for them
 ASK_AFTER_S = 60.0     # a missing sound input is only put to the crew after this long
@@ -224,7 +226,8 @@ class Ear:
         self.error = ""
         self.ring: Ring | None = None
         self.source: Source | None = None
-        self.link = None
+        self.links: dict = {}           # stage id -> its StageLink
+        self.stage_names: dict = {}     # stage id -> its name, as the show calls it
         self.reset_state()
 
     def reset_state(self) -> None:
@@ -307,12 +310,13 @@ class Ear:
                 t.cancel()
             if self.source:
                 self.source.stop()
-            if self.link and self.link.ws:
-                try:
-                    await self.link.ws.close()
-                except Exception:
-                    pass
-            self.link = None
+            for link in self.links.values():
+                if link.ws:
+                    try:
+                        await link.ws.close()
+                    except Exception:
+                        pass
+            self.links = {}
             self.running = False
             self.state["show"] = "off"
 
@@ -331,32 +335,41 @@ class Ear:
                 print("Sound input back.", flush=True)
 
     async def _keep_linked(self, settings: dict) -> None:
-        """Stay connected to the show; reconnect every 2 s if the link drops."""
+        """Stay connected to each stage it lights; reconnect every 2 s if a link drops."""
         from .link import StageLink
         if not settings.get("server") or not settings.get("key"):
             self.state.update(show="unset")
             return
+        wanted = stages_of(settings)
+        found = await asyncio.get_running_loop().run_in_executor(None, show_stages, settings["server"])
+        if found:
+            self.stage_names = {x["id"]: x["name"] for x in found}
         while True:
-            link = self.link
-            if link is None or link.ws is None or link.ws.close_code is not None:
+            problem = None
+            for stage in wanted:
+                link = self.links.get(stage)
+                if link is not None and link.ws is not None and link.ws.close_code is None:
+                    continue
                 if self.state["show"] == "connected":
-                    print("Lost the show; reconnecting...", flush=True)
+                    print(f"Lost the show ({stage}); reconnecting...", flush=True)
                 if self.state["showLostAt"] is None:
                     self.state["showLostAt"] = time.monotonic()
                 if self.state["show"] != "problem":
                     self.state["show"] = "connecting"
                 try:
-                    link = StageLink(settings["server"], settings["key"])
+                    link = StageLink(settings["server"], settings["key"], stage)
                     await asyncio.wait_for(link.connect(), timeout=8)
-                    self.link = link
-                    self.state.update(show="connected", showProblem="", keyRefused=False, showLostAt=None)
-                    print("Connected to the show.", flush=True)
+                    self.links[stage] = link
+                    print(f"Connected to the show ({stage}).", flush=True)
                 except Exception as e:
-                    self.link = None
+                    self.links.pop(stage, None)
                     text = str(e)
-                    refused = "401" in text or "403" in text
-                    self.state.update(show="problem", keyRefused=refused,
-                                      showProblem="refused" if refused else (text[:80] or e.__class__.__name__))
+                    problem = ("refused" if "401" in text or "403" in text else
+                               "no such stage" if "404" in text else (text[:80] or e.__class__.__name__))
+            if problem:
+                self.state.update(show="problem", keyRefused=problem == "refused", showProblem=problem)
+            elif all(s in self.links for s in wanted):
+                self.state.update(show="connected", showProblem="", keyRefused=False, showLostAt=None)
             await asyncio.sleep(RECONNECT_S)
 
     async def _listen(self) -> None:
@@ -407,20 +420,20 @@ class Ear:
             self.state.update(thinkMs=round(think if prev is None else 0.9 * prev + 0.1 * think),
                               mood={"name": mood.mood, "palette": mood.palette, "picks": mood.showpieces},
                               grid={"bpm": round(grid.bpm, 2), "downbeat": grid.downbeat, "barKnown": grid.downbeat_known} if grid else None)
-            link = self.link
-            if link is None or self.state["show"] != "connected":
-                continue
-            try:
-                await link.ping()
-                analysis = to_analysis(mood)
-                if grid is not None:
-                    analysis.update(bpm=round(grid.bpm, 2), downbeatAt=round(link.clock.to_room_ms(grid.downbeat), 1))
-                analysis["insight"] = to_insight(mood, heard=heard, heard_bars=bars, bar_known=grid.downbeat_known if grid else None,
-                                                 think_ms=think, source=self.state["label"], to_room_ms=link.clock.to_room_ms)
-                await link.send_analysis(analysis)
-                self.state["sentAt"] = time.monotonic()
-            except Exception:
-                if link.ws is not None:
+            # the same reading goes to every stage it lights (each link keeps its own clock to the show)
+            for link in list(self.links.values()):
+                if link.ws is None or link.ws.close_code is not None:
+                    continue
+                try:
+                    await link.ping()
+                    analysis = to_analysis(mood)
+                    if grid is not None:
+                        analysis.update(bpm=round(grid.bpm, 2), downbeatAt=round(link.clock.to_room_ms(grid.downbeat), 1))
+                    analysis["insight"] = to_insight(mood, heard=heard, heard_bars=bars, bar_known=grid.downbeat_known if grid else None,
+                                                     think_ms=think, source=self.state["label"], to_room_ms=link.clock.to_room_ms)
+                    await link.send_analysis(analysis)
+                    self.state["sentAt"] = time.monotonic()
+                except Exception:
                     try:
                         await link.ws.close()
                     except Exception:
@@ -464,9 +477,13 @@ class Ear:
 
         # show connection
         if st["show"] == "connected":
-            show = {"color": "green", "text": "Connected to the show."}
+            names = self.stage_names or {}
+            where = ", ".join(names.get(s, s) for s in stages_of(src.settings if src else {}))
+            show = {"color": "green", "text": f"Connected to the show: lighting {where}."}
         elif st["show"] == "unset":
             show = {"color": "red", "ask": True, "text": "Not connected yet. Type the organizer key in Settings, then press Save and listen."}
+        elif st["showProblem"] == "no such stage":
+            show = {"color": "red", "ask": True, "text": "The show has no such stage. Pick the stages again in Settings."}
         elif st["keyRefused"]:
             show = {"color": "red", "ask": True, "text": "The show refused the key. Ask the organizer for the organizer key and type it in Settings."}
         else:
@@ -507,11 +524,27 @@ class Ear:
                 "thinkMs": st["thinkMs"], "behind": st["behind"]}
 
 
+def stages_of(settings: dict) -> list[str]:
+    """The stages the Ear lights: the ones picked in Settings, or the main stage."""
+    return list(dict.fromkeys(settings.get("stages") or [])) or ["main"]
+
+
+def show_stages(server: str) -> list[dict]:
+    """The show's stages ({id, name}), asked from the show itself; empty if it can't be reached."""
+    try:
+        with urllib.request.urlopen(f"{server.rstrip('/')}/api/stages", timeout=3) as r:
+            return [{"id": str(x["id"]), "name": str(x.get("name") or x["id"])} for x in json.loads(r.read()).get("stages", [])][:20]
+    except Exception:
+        return []
+
+
 def apply(s: dict, body: dict) -> dict:
     """Settings from the window onto the saved ones (an empty key keeps the saved key)."""
     for k in ("server", "source", "deviceName", "song", "playSong"):
         if k in body:
             s[k] = body[k]
+    if isinstance(body.get("stages"), list):
+        s["stages"] = [str(x) for x in body["stages"] if isinstance(x, str) and x][:10]
     if body.get("key"):
         s["key"] = str(body["key"]).strip()
     s["server"] = str(s.get("server") or "").strip().rstrip("/") or PRODUCTION  # empty: the live show
@@ -547,6 +580,11 @@ def make_http(ear: Ear, page: Path):
                 s = load_settings()
                 return self.reply(200, {"settings": {**s, "key": "", "hasKey": bool(s.get("key"))},
                                         "devices": input_devices(), "songs": songs(), "production": PRODUCTION})
+            if path == "/api/stages":
+                found = show_stages(load_settings().get("server") or PRODUCTION)
+                if found:
+                    ear.stage_names = {x["id"]: x["name"] for x in found}
+                return self.reply(200, {"stages": found})
             self.reply(404, {"error": "not found"})
 
         def do_POST(self):
