@@ -501,7 +501,10 @@ class Ear:
         else:
             sound = {"color": "green", "text": f"Sound coming in from {src.label}."}
 
-        # show connection
+        # show connection (a demo stage that can't connect counts too: it's usually the same key or internet problem)
+        stuck = next((e for e in self.extras if e.state["show"] != "connected"), None)
+        if stuck is not None and (st["show"] == "connected" or not stages_of(src.settings if src else {})):
+            st = {**st, **{k: stuck.state[k] for k in ("show", "showProblem", "keyRefused", "showLostAt")}}
         if st["show"] == "connected":
             names = self.stage_names or {}
             where = ", ".join(names.get(s, s) for s in stages_of(src.settings if src else {}))

@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
 import { createRoomClock } from "./src/clock.mjs";
 import { createRoom, RoomError } from "./src/room.mjs";
-import { createVotes } from "./src/votes.mjs";
+import { createVotes, optionFrom } from "./src/votes.mjs";
 import { VenueError } from "./src/venue.mjs";
 import { createShowpieces, ShowpieceError } from "./src/showpieces.mjs";
 import { createBrands, BrandError } from "./src/brands.mjs";
@@ -60,12 +60,32 @@ export async function startServer({
       onPlay: (cue) => { const piece = showpieces.get(cue.fx); return piece?.moves ? room.playPattern(cue, piece) : room.playShowpiece(cue); },
       onLean: (lean) => room.showLean(lean),
     });
-    stages.set(id, { id, name, room, votes });
+    stages.set(id, { id, name, room, votes, play: (cue) => { const piece = showpieces.get(cue.fx); return piece?.moves ? room.playPattern(cue, piece) : room.playShowpiece(cue); } });
+  }
+  // the demo stages put on a showpiece by themselves now and then, so a demo shows one without a vote:
+  // the first `firstMs` after start, then again `cooldownMs` after each one ends (each lasts a phrase, like a vote's)
+  const demoTimers = new Map(); // stage id -> its next showpiece timer
+  function repeatShowpiece(stageId, pieceId, firstMs, cooldownMs) {
+    const s = stages.get(stageId);
+    const run = () => {
+      const piece = showpieces.get(pieceId);
+      let wait = cooldownMs;
+      if (piece) {
+        const o = optionFrom(piece), at = roomNow() + lead, dur = s.room.phraseMs(at);
+        s.play({ id: `demo-${pieceId}-${Math.round(at)}`, fx: o.id, at, dur,
+          p: { showpiece: true, label: o.label, color: o.color, ...(o.colors.length > 1 ? { colors: [...o.colors] } : {}), speed: o.speed, intensity: o.intensity } });
+        wait = Math.max(0, at + dur - roomNow()) + cooldownMs;
+      }
+      demoTimers.set(stageId, setTimeout(run, wait));
+    };
+    demoTimers.set(stageId, setTimeout(run, firstMs));
   }
   addStage("main", "Main stage");
   if (demoStages) {
     addStage("forest", "Forest stage", { stageBpm: 100, venueId: "festival-field" });
     addStage("beach", "Beach stage", { stageBpm: 128, venueId: "piata-constitutiei" });
+    repeatShowpiece("beach", "lighters", 10_000, 60_000);
+    repeatShowpiece("forest", "lighters", 20_000, 5 * 60_000);
   }
   const main = stages.get("main");
   /** The stage a request is for (?stage=id); the main stage when it names none. */
@@ -335,6 +355,7 @@ export async function startServer({
     async close() {
       clearInterval(timer);
       clearInterval(beatTimer);
+      for (const t of demoTimers.values()) clearTimeout(t);
       for (const ws of wss.clients) ws.terminate();
       await new Promise((resolve) => wss.close(resolve));
       await new Promise((resolve) => http.close(resolve));
