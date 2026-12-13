@@ -86,6 +86,10 @@
 
   /* right: controls */
   .controls { display: flex; flex-direction: column; gap: 12px; }
+  .calm-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .calm-row .btn { line-height: 1.2; padding: 6px 10px; }
+  .btn.calm-preview[aria-pressed="true"] { border-color: var(--sun); color: var(--sun); }
+  .controls .join { margin-top: 2px; }
   .controls .status-line { margin: 0; color: var(--dim); font-size: 12px; line-height: 1.45; }
   .poll { display: none; border-top: 1px solid var(--line); padding-top: 12px; }
   .poll.on { display: block; }
@@ -310,15 +314,6 @@
         <button id="nextPhone" type="button" aria-label="Next phone">&#9654;</button>
       </div>
       <p class="note" id="phoneNote">Pick a phone here, or click a dot in the crowd.</p>
-      <div class="join">
-        <canvas id="joinQr" width="200" height="200" aria-label="QR code to join FoxLights"></canvas>
-        <p>One QR code for everyone</p>
-        <a id="joinLink" href="/" target="_blank" rel="noopener"></a>
-        <div class="row">
-          <button class="btn secondary" id="copyLink" type="button">Copy link</button>
-          <button class="btn secondary" id="downloadQr" type="button">Download</button>
-        </div>
-      </div>
     </aside>
 
     <section class="card">
@@ -335,7 +330,10 @@
     <section class="card controls">
       <h2>Controls</h2>
       <button class="btn blackout" id="blackout" type="button" disabled>Blackout</button>
-      <button class="btn secondary calm" id="calmToggle" type="button" aria-pressed="false" disabled>Calm mode: off</button>
+      <div class="calm-row">
+        <button class="btn secondary calm" id="calmToggle" type="button" aria-pressed="false" disabled>Turn calm mode on</button>
+        <button class="btn secondary calm-preview" id="calmPreview" type="button" aria-pressed="false" disabled>Preview calm mode on</button>
+      </div>
       <button class="btn" id="startVote" type="button" disabled>Call for vote</button>
       <button class="btn secondary" id="manageVote" type="button">Manage vote options</button>
       <p class="status-line" id="voteStatus">Connecting to the show...</p>
@@ -344,6 +342,15 @@
         <div class="poll-head"><span><b id="pollVotes">0</b> votes</span><span><b id="pollLeft">-</b> s left to change</span></div>
         <div id="pollOpts"></div>
         <div class="timer"><div id="pollTimer"></div></div>
+      </div>
+      <div class="join">
+        <canvas id="joinQr" width="200" height="200" aria-label="QR code to join FoxLights"></canvas>
+        <p>One QR code for everyone</p>
+        <a id="joinLink" href="/" target="_blank" rel="noopener"></a>
+        <div class="row">
+          <button class="btn secondary" id="copyLink" type="button">Copy link</button>
+          <button class="btn secondary" id="downloadQr" type="button">Download</button>
+        </div>
       </div>
     </section>
   </section>
@@ -806,8 +813,11 @@ function calmBeat(at) {
   const beat = 60000 / t.bpm, stride = beat < 500 - 1e-6 ? 2 : 1, calmStride = stride * Math.ceil(Math.ceil(t.bpm / 60) / stride);
   return Math.round((at - t.b0) / beat) % calmStride === 0;
 }
-function phoneLook(client, now) {
-  const act = activeCues(now);
+function phoneLook(client, now, calmAs = null) {
+  let act = activeCues(now);
+  // previewing the other calm setting: drop the operator's calm, or add one, for this phone only
+  if (calmAs === false) act = act.filter(c => !(c.fx === "calm" && !String(c.id).startsWith("calm-source")));
+  else if (calmAs === true && !act.some(c => c.fx === "calm")) act = [{ id: "calm-preview", fx: "calm", at: now, dur: 1, p: {} }, ...act];
   const t = tempoNow(now), bpm = t ? t.bpm : 120, b0 = t ? t.b0 : 0;
   const calm = act.some(c => c.fx === "calm");
   const pulse = (beats, maxHz, peak) => {
@@ -1084,7 +1094,10 @@ $("startVote").onclick = startVote;
 $("blackout").onclick = () => send({ t: "blackout" });
 $("follow").onclick = () => send({ t: "tempo.follow" });
 // calm mode: phones fade gently on the beat instead of flashing (for people sensitive to flashing light)
-$("calmToggle").onclick = () => { const now = roomNow(); send({ t: "calm.set", on: !(now != null ? calmMode(now) : calmOn) }); };
+$("calmToggle").onclick = () => { const now = roomNow(); calmPreview = null; send({ t: "calm.set", on: !(now != null ? calmMode(now) : calmOn) }); };
+// preview: the phone on the left shows the other calm setting, without changing the fans' phones
+let calmPreview = null; // null, or the calm setting the left phone previews
+$("calmPreview").onclick = () => { const now = roomNow(); const calm = now != null ? calmMode(now) : calmOn; calmPreview = calmPreview === null ? !calm : null; };
 
 // ---------------------------------------------------------------- rendering
 function earState(now) {
@@ -1122,7 +1135,12 @@ function renderRoom(now) {
   const ct = $("calmToggle");
   ct.disabled = !connected || !roomSeen;
   ct.setAttribute("aria-pressed", String(calm));
-  ct.textContent = calm ? "Calm mode: on · tap to turn off" : "Calm mode: off · tap to turn on";
+  ct.textContent = calm ? "Turn calm mode off" : "Turn calm mode on";
+  if (calmPreview === calm) calmPreview = null; // the room now is what was previewed
+  const cp = $("calmPreview");
+  cp.disabled = !connected || !roomSeen;
+  cp.setAttribute("aria-pressed", String(calmPreview !== null));
+  cp.textContent = calmPreview !== null ? "Stop preview" : calm ? "Preview calm mode off" : "Preview calm mode on";
 }
 function renderVote(now) {
   const open = poll && poll.status !== "closed";
@@ -1236,13 +1254,13 @@ function frame() {
     const p = 60000 / t.bpm, k = Math.floor((now - t.b0) / p), inBar = ((k % t.bpb) + t.bpb) % t.bpb;
     dots.forEach((d, i) => d.classList.toggle("on", i === inBar));
   } else { $("bpm").innerHTML = "--<small>BPM</small>"; dots.forEach(d => d.classList.remove("on")); }
-  const c = selected && clients.get(selected);
+  const c = (selected && clients.get(selected)) || (calmPreview !== null && now != null ? { area: null } : null);
   if (!c) {
     $("screen").style.background = "#000"; $("phoneCap").textContent = connected ? "no phones yet" : "not connected";
   } else {
-    const look = now != null ? phoneLook(c, now) : { color: "#000000", i: 0, what: "-" };
+    const look = now != null ? phoneLook(c, now, calmPreview) : { color: "#000000", i: 0, what: "-" };
     $("screen").style.background = scaled(look.color, 0.08 + 0.92 * look.i);
-    $("phoneCap").textContent = look.what;
+    $("phoneCap").textContent = calmPreview === null ? look.what : `preview, calm mode ${calmPreview ? "on" : "off"}: ${look.what}`;
   }
   requestAnimationFrame(frame);
 }

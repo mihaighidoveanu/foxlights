@@ -6,7 +6,7 @@ Listens to the live music (the mixer's line out, or the laptop mic as a fallback
 
 [Beat This!](https://github.com/CPJKU/beat_this) by Foscarin, Schlüter and Widmer (JKU Linz, ISMIR 2024), MIT licence. We use the **small** checkpoint (about 8 MB, downloaded on first run from JKU's cloud). `--model final0` switches to the large one (about 78 MB).
 
-It runs on [ONNX Runtime](https://onnxruntime.ai), a lighter engine than PyTorch: the same beats (checked on 75 clips from 5 songs), and much steadier when other apps keep the laptop busy. On a 2020 Intel MacBook Pro with every core taken by other programs, the slowest beat reading fell from 1.5-2.7 s on PyTorch to 0.5-0.9 s. On first run the model is converted once (about 30 s on that Mac) and kept in `~/.cache/foxlight`; if that fails, PyTorch runs it as before. The CLAP mood AI still runs on PyTorch.
+It runs on [ONNX Runtime](https://onnxruntime.ai), a lighter engine than PyTorch: the same beats (checked on 75 clips from 5 songs), and much steadier when other apps keep the laptop busy. On a 2020 Intel MacBook Pro with every core taken by other programs, the slowest beat reading fell from 1.5-2.7 s on PyTorch to 0.5-0.9 s. On first run the model is converted once (about 30 s on that Mac) and kept in `~/.cache/foxlight`; if that fails, PyTorch runs it as before. The CLAP mood AI runs on it too (below).
 
 On show day, the laptop keeps up best plugged in, with other apps (browsers, virtual machines) closed; open the organizer screen on another device.
 
@@ -92,7 +92,7 @@ Open the page in a browser and press play. Every prediction on it was made using
 
 ## The mood AI
 
-[CLAP](https://huggingface.co/laion/clap-htsat-unfused) by LAION (Apache-2.0, free for commercial use) runs on the laptop. It was trained to match sounds with descriptions, so we give it our own (`FEELINGS` in `mood.py`) and it scores how well the last 10 s matches each, in about 0.2 s on a laptop CPU. The model (about 600 MB) downloads from Hugging Face on first run. The live laptop asks it every 3 seconds and averages the last 3 answers, then sends the mood, the palette and the 2 tailored showpieces to the backend with the beat. `--no-feeling` turns it off.
+[CLAP](https://huggingface.co/laion/clap-htsat-unfused) by LAION (Apache-2.0, free for commercial use) runs on the laptop. It was trained to match sounds with descriptions, so we give it our own (`FEELINGS` in `mood.py`) and it scores how well the last 10 s matches each, in about 0.2 s on a laptop CPU. The model (about 600 MB) downloads from Hugging Face on first run. Its listening half runs on ONNX Runtime like the beat AI: the same mood as PyTorch on 126 clips from 12 songs, and on that busy 2020 MacBook Pro its slowest reading fell from about 2 s to about 0.6 s. It is converted once on first run (about 45 s, about 120 MB in `~/.cache/foxlight`); if that fails, PyTorch runs it. The live laptop asks it every 3 seconds and averages the last 3 answers, then sends the mood, the palette and the 2 tailored showpieces to the backend with the beat. `--no-feeling` turns it off.
 
 Tested on 10 Kevin MacLeod songs (incompetech.com, CC BY): it tells joyful, dark and tender apart reliably; it rarely says "calm" (quiet songs come out tender or dark); asked about intensity it called almost everything intense, so intensity comes from the measurements. LAION's music-specific checkpoint (`laion/larger_clap_music`) gave the same scores for every song through `transformers`, so the general one is used.
 
