@@ -152,7 +152,7 @@ export function setupVenues({ root, key, onChange = () => {} }) {
   document.head.append(style);
   root.innerHTML = TEMPLATE;
 
-  let venues = [], activeId = null, draft = null, dirty = false, mode = null;
+  let venues = [], activeId = null, draft = null, dirty = false, mode = null, pendingFit = false;
   const headers = { "Content-Type": "application/json", "X-Organizer-Key": key };
   async function api(path, method = "GET", body) {
     const res = await fetch(withStage(path), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -223,9 +223,11 @@ export function setupVenues({ root, key, onChange = () => {} }) {
       L.polyline([pt(0, (g.cols * k) / 3), pt(g.rows, (g.cols * k) / 3)], { color: "#14110F", weight: 2, opacity: 0.7, interactive: false }).addTo(gridLayer);
     }
     L.polyline([pt(0, 0), pt(0, g.cols)], { color: "#ff7ac6", weight: 5, interactive: false }).addTo(gridLayer);
-    if (fit) {
-      map.invalidateSize();
-      map.fitBounds(L.latLngBounds([...draft.outline.map((p) => [p.lat, p.lng]), [draft.stage.lat, draft.stage.lng]]).pad(0.25));
+    if (fit && !$("vMap").clientWidth) pendingFit = true; // fit once the map has a size
+    else if (fit) {
+      pendingFit = false;
+      map.invalidateSize({ pan: false });
+      map.fitBounds(L.latLngBounds([...draft.outline.map((p) => [p.lat, p.lng]), [draft.stage.lat, draft.stage.lng]]).pad(0.25), { animate: false });
     }
   }
 
@@ -372,10 +374,19 @@ export function setupVenues({ root, key, onChange = () => {} }) {
     } else renderList();
   }
 
-  // a hidden tab has no size: redraw the map when the tab is shown
-  new MutationObserver(() => {
-    if (root.classList.contains("on") && draft) { map.invalidateSize(); drawGrid(drawn()); }
-  }).observe(root, { attributes: true, attributeFilter: ["class"] });
+  // A hidden tab has no size, so Leaflet places everything drawn meanwhile against a 0 x 0 map. When the map
+  // gets its size back (the tab is shown, the window or layout changes), redraw both the outline and the grid
+  // from their lat/lng, so the drawing sits where it was drawn on the photo.
+  let lastSize = "";
+  new ResizeObserver(() => {
+    const el = $("vMap");
+    if (!el.clientWidth || !el.clientHeight) { lastSize = ""; return; } // hidden: redraw when it shows again
+    const size = `${el.clientWidth}x${el.clientHeight}`;
+    if (size === lastSize) return;
+    lastSize = size;
+    map.invalidateSize({ pan: false });
+    if (draft) { drawEdit(); drawGrid(pendingFit && drawn()); }
+  }).observe($("vMap"));
 
   load().catch((e) => status(e.message, true));
 

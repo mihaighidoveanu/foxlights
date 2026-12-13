@@ -1048,13 +1048,14 @@ function drawCrowdPattern(now) {
   g.fillStyle = "#3A332D"; g.fillRect(w * 0.15, 10, w * 0.7, 22);
   g.fillStyle = "#dcd4ef"; g.font = "700 16px system-ui"; g.textAlign = "center"; g.fillText("STAGE", w / 2, 27);
   if (venueGrid) {
-    // the venue's grid, square by square (squares outside its outline left out)
+    // the venue's grid as points of light, one in the middle of each square (squares outside its outline left out)
     const { rows, cols, cells } = venueGrid, cw = (w - 20) / cols, chh = (h - top - 10) / rows;
+    const rad = Math.max(2, Math.min(cw, chh) * 0.36);
     for (let r = 0; r < rows; r += 1) for (let c = 0; c < cols; c += 1) {
       if (Array.isArray(cells) && cells[r] && cells[r][c] == null) continue;
       const { color, k } = lightAt(draft.moves, t, (c + 0.5) / cols, (r + 0.5) / rows);
-      g.fillStyle = color ? scaled(color, k * draft.brightness) : "#221D19";
-      g.fillRect(10 + c * cw + 1.5, top + r * chh + 1.5, cw - 3, chh - 3);
+      g.beginPath(); g.arc(10 + (c + 0.5) * cw, top + (r + 0.5) * chh, rad, 0, Math.PI * 2);
+      g.fillStyle = color ? scaled(color, k * draft.brightness) : "#221D19"; g.fill();
     }
     return;
   }
