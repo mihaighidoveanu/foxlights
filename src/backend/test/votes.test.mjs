@@ -79,20 +79,20 @@ test("without AI picks, the mood decides: calm songs get Lighters and Ocean, lou
   assert.deepEqual(Object.keys(SHOWPIECES).sort(), ["fireworks", "lighters", "ocean"]);
 });
 
-test("votes lock 10 s before a predicted breakdown, and the winner plays on it", () => {
+test("a timed vote locks 10 s before a predicted breakdown, and the winner plays on it", () => {
   const { votes, run, ctx, played } = setup();
-  ctx.music.nextBreakdownAt = 40_000;
-  votes.startNow();
+  ctx.music.nextBreakdownAt = 108_000; // the timer fires at 60 s and the vote opens at 70 s
+  run(70_000);
   const p = votes.reinitialize(body());
-  assert.equal(p.playsAt, 40_000);
-  assert.equal(p.locksAt, 40_000 - LOCK_BEFORE_PLAY_MS);
+  assert.equal(p.playsAt, 108_000);
+  assert.equal(p.locksAt, 108_000 - LOCK_BEFORE_PLAY_MS);
   assert.equal(p.closesAt, p.locksAt);
   votes.vote(body({ pollId: p.pollId, optionIndex: 1 }));
-  run(30_000);
+  run(108_000);
   assert.equal(played.length, 1);
   const cue = played[0];
   assert.equal(cue.fx, p.options[1].id);
-  assert.equal(cue.at, 40_000);
+  assert.equal(cue.at, 108_000);
   assert.equal(cue.dur, 16_000, "one phrase");
   assert.equal(typeof cue.p.color, "string");
   assert.equal(typeof cue.p.speed, "number");
@@ -101,11 +101,10 @@ test("votes lock 10 s before a predicted breakdown, and the winner plays on it",
 
 test("a breakdown too soon to give the vote its minimum time is ignored", () => {
   const { votes, run, ctx } = setup();
-  ctx.music.nextBreakdownAt = 25_000; // opens at 10 s; needs >= 10 + 20 + 10 s
-  votes.startNow();
-  run(10_000);
+  ctx.music.nextBreakdownAt = 85_000; // a timed vote opens at 70 s; needs >= 70 + 20 + 10 s
+  run(70_000);
   const p = votes.current();
-  assert.notEqual(p.playsAt, 25_000);
+  assert.notEqual(p.playsAt, 85_000);
 });
 
 test("a timed vote with no breakdown predicted plays on the phrase line at the end of the longest wait", () => {
@@ -116,12 +115,14 @@ test("a timed vote with no breakdown predicted plays on the phrase line at the e
   assert.equal(p.locksAt, 102_000);
 });
 
-test("a vote the organizer calls opens at once and plays as soon as fans have had time to vote", () => {
-  const { votes } = setup();
-  votes.startNow(); // at 0: open 20 s, lock 10 s before, so the earliest is 30 s; next phrase line is 32 s
+test("a vote the organizer calls opens at once and its winner plays 25 s after they press", () => {
+  const { votes, ctx } = setup();
+  ctx.music.nextBreakdownAt = 40_000; // ignored: the organizer asked for it now
+  votes.startNow();
   const p = votes.current();
   assert.ok(p, "open straight away, no listening wait");
-  assert.equal(p.playsAt, 32_000);
+  assert.equal(p.playsAt, 25_000);
+  assert.equal(p.locksAt, 15_000);
 });
 
 test("fans can change their vote until it locks; after that votes are final", () => {
