@@ -1,3 +1,4 @@
+import { withStage } from "./stage-param";
 // Where a fan stands: the venue's areas, finding the fan's area from the phone's location,
 // and the small venue map fans pick from. Only an area id ever leaves the phone.
 
@@ -46,7 +47,7 @@ const num = (v: unknown): v is number => typeof v === "number" && Number.isFinit
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
 export async function loadVenue(): Promise<Venue> {
-  const res = await fetch("/api/venue", { cache: "no-store" });
+  const res = await fetch(withStage("/api/venue"), { cache: "no-store" });
   if (!res.ok) throw new Error(`Could not load the venue map (${res.status}).`);
   return readVenue(await res.json());
 }

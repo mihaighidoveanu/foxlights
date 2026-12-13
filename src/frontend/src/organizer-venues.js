@@ -1,3 +1,4 @@
+import { withStage } from "./stage-param";
 // The organizer's Venues tab: pick the venue in use, draw the crowd area on the map and mark the stage.
 // The fine grid (what brand patterns use) and the 3 x 3 zones fans see are made from that, here for the
 // preview and on the server for real (src/backend/src/venue.mjs). Kept apart from organizer.html.
@@ -154,7 +155,7 @@ export function setupVenues({ root, key, onChange = () => {} }) {
   let venues = [], activeId = null, draft = null, dirty = false, mode = null;
   const headers = { "Content-Type": "application/json", "X-Organizer-Key": key };
   async function api(path, method = "GET", body) {
-    const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(withStage(path), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `The server said ${res.status}.`);
     return data;

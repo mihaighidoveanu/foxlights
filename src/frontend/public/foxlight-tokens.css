@@ -1,4 +1,4 @@
-/* Foxlight · Gig poster
+/* FoxLights · Gig poster
    Fonts (put in <head>):
    <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Schibsted+Grotesk:ital,wght@0,400..800;1,400..800&display=swap" rel="stylesheet"> */
 :root {
@@ -65,7 +65,7 @@
   background: var(--black);
 }
 
-/* Poster capitals and grain, shared by every Foxlight screen */
+/* Poster capitals and grain, shared by every FoxLights screen */
 .poster { font-family: var(--font-poster); font-weight: 900; text-transform: uppercase; letter-spacing: 0.01em; line-height: 0.92; }
 .grain { position: relative; isolation: isolate; }
 .grain::after {

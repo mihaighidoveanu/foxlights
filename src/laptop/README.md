@@ -1,4 +1,4 @@
-# Foxlight beat laptop
+# FoxLights beat laptop
 
 Listens to the live music (the mixer's line out, or the laptop mic as a fallback), finds the beat with an AI model, and tells the backend where the beat and the bar lines are, so every phone flashes on the music.
 

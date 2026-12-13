@@ -1,5 +1,6 @@
 import QRCode from "qrcode";
 import { ClockSync } from "./clock-sync";
+import { withStage } from "./stage-param";
 
 interface StageClient {
   cid: string;
@@ -34,8 +35,8 @@ if (!key) {
   app.innerHTML = `
     <main class="stage-auth">
       <form class="stage-auth-card" id="stage-auth">
-        <h1>FoxLight operator</h1>
-        <label>Stage key <input id="stage-key" type="password" autocomplete="current-password" required /></label>
+        <h1>FoxLights operator</h1>
+        <label>Organizer key <input id="stage-key" type="password" autocomplete="current-password" required /></label>
         <button type="submit">Open master view</button>
       </form>
     </main>
@@ -56,12 +57,12 @@ function renderStage() {
   app!.innerHTML = `
     <main class="stage-screen">
       <header class="stage-header">
-        <div><p class="eyebrow">FoxLight · Master view</p><h1>Room control</h1></div>
+        <div><p class="eyebrow">FoxLights · Master view</p><h1>Room control</h1></div>
         <div class="stage-count"><strong id="client-count">0</strong><span>connected</span></div>
       </header>
       <section class="stage-layout">
         <aside class="stage-join-card">
-          <canvas id="join-qr" aria-label="QR code to join FoxLight"></canvas>
+          <canvas id="join-qr" aria-label="QR code to join FoxLights"></canvas>
           <p>One QR code for everyone</p>
           <a id="join-url" href="/"></a>
         </aside>
@@ -111,10 +112,8 @@ function renderStage() {
           <section class="poll-controls" aria-labelledby="poll-controls-title">
             <h3 id="poll-controls-title">Crowd poll</h3>
             <p>Fans vote on music-driven choices; votes are one per phone and the result waits for a breakdown.</p>
-            <p>Manual start needs the separate organizer key (shown in backend logs when it is not configured).</p>
-            <label>Organizer key <input id="organizer-key" type="password" autocomplete="current-password" /></label>
             <button id="start-poll" type="button">Start a crowd poll</button>
-            <p class="control-status" id="poll-status" role="status">Uses the organizer key configured for this server.</p>
+            <p class="control-status" id="poll-status" role="status">Starts a vote on this stage.</p>
           </section>
           <button class="blackout-button" id="blackout" type="button">BLACKOUT</button>
         </section>
@@ -122,7 +121,7 @@ function renderStage() {
     </main>
   `;
 
-  const fanUrl = `${location.origin}/`;
+  const fanUrl = withStage(`${location.origin}/`);
   const joinUrl = document.querySelector<HTMLAnchorElement>("#join-url");
   if (joinUrl) {
     joinUrl.href = fanUrl;
@@ -139,7 +138,7 @@ function renderStage() {
   }
 
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  const socket = new WebSocket(`${protocol}//${location.host}/ws?role=stage&key=${encodeURIComponent(key)}`);
+  const socket = new WebSocket(`${protocol}//${location.host}${withStage(`/ws?role=stage&key=${encodeURIComponent(key)}`)}`);
   const clock = new ClockSync(socket);
   const clients = new Map<string, StageClient>();
   const cues: StageCue[] = [];
@@ -360,7 +359,7 @@ function renderStage() {
   socket.addEventListener("close", () => {
     clock.close();
     setControlsEnabled(false);
-    if (status) status.textContent = "Disconnected. Check the stage key and reload.";
+    if (status) status.textContent = "Disconnected. Check the organizer key and reload.";
   });
 
   document.querySelectorAll<HTMLInputElement | HTMLSelectElement>("#cue-effect, #cue-color, #cue-hz, #cue-duration")
@@ -411,19 +410,14 @@ function renderStage() {
   });
 
   async function startCrowdPoll() {
-    const organizerKey = document.querySelector<HTMLInputElement>("#organizer-key")?.value.trim();
     const pollStatus = document.querySelector<HTMLElement>("#poll-status");
     const button = document.querySelector<HTMLButtonElement>("#start-poll");
-    if (!organizerKey) {
-      if (pollStatus) pollStatus.textContent = "Enter the organizer key to start a poll.";
-      return;
-    }
     if (button) button.disabled = true;
     if (pollStatus) pollStatus.textContent = "Starting music-driven vote…";
     try {
-      const response = await fetch("/api/organizer/votes", {
+      const response = await fetch(withStage("/api/organizer/votes"), {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Organizer-Key": organizerKey },
+        headers: { "Content-Type": "application/json", "X-Organizer-Key": key },
         body: JSON.stringify({}),
       });
       const result: unknown = await response.json();

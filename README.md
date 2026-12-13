@@ -1,4 +1,4 @@
-# FoxLight
+# FoxLights
 
 ## Run locally with Docker
 

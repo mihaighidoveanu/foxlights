@@ -97,7 +97,7 @@ function isListening() {
 function createWindow() {
   win = new BrowserWindow({
     width: 480, height: 900, minWidth: 380, minHeight: 480,
-    title: "Foxlight Ear", backgroundColor: "#14110F",
+    title: "FoxLights Ear", backgroundColor: "#14110F",
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
   });
   // right-click in a text box offers Paste, for people who don't use keyboard shortcuts
@@ -116,7 +116,7 @@ function createWindow() {
       const { response } = await dialog.showMessageBox(win, {
         type: "warning", buttons: ["Keep listening", "Stop and quit"], defaultId: 0, cancelId: 0,
         message: "Stop the lights following the music?",
-        detail: "The Foxlight Ear is listening. If you quit, the crowd's phones stop following the music.",
+        detail: "The FoxLights Ear is listening. If you quit, the crowd's phones stop following the music.",
       });
       if (response !== 1) return;
     }

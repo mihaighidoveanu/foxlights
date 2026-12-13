@@ -1,6 +1,7 @@
 import "./style.css";
 import { ClockSync } from "./clock-sync";
 import { isPhoneDevice } from "./device";
+import { withStage } from "./stage-param";
 import { areaName, bindVenueMap, loadVenue, locateFan, venueMapHtml, type Venue } from "./areas";
 
 if (window.location.pathname === "/stage" || window.location.pathname === "/stage/") {
@@ -156,9 +157,9 @@ function renderJoin() {
     <main class="join-screen">
       <section class="join-card" aria-labelledby="join-title">
         <header class="brand">
-          <img class="brand-mascot" src="/fox/fox-chill.svg" alt="Val, the Foxlight fox" />
+          <img class="brand-mascot" src="/fox/fox-chill.svg" alt="Val, the FoxLights fox" />
           <div>
-            <p class="eyebrow">Foxlight</p>
+            <p class="eyebrow">FoxLights</p>
             <h1 id="join-title">Turn your phone into a light</h1>
           </div>
         </header>
@@ -562,7 +563,7 @@ function leaveShow() {
 async function connectToRoom() {
   await refreshVenue(); // an area from an older map would be refused
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  const socket = new WebSocket(`${protocol}//${location.host}/ws`);
+  const socket = new WebSocket(`${protocol}//${location.host}${withStage("/ws")}`);
   const clock = new ClockSync(socket);
   state.roomSocket = socket;
   state.clockSync = clock;
@@ -827,7 +828,7 @@ async function submitVote(optionIndex: number) {
   updatePollUI();
 
   try {
-    const response = await fetch("/api/poll/vote", {
+    const response = await fetch(withStage("/api/poll/vote"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -861,7 +862,7 @@ async function initializePoll() {
   updatePollUI();
 
   try {
-    const response = await fetch("/api/poll/reinitialize", {
+    const response = await fetch(withStage("/api/poll/reinitialize"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ voterId: getVoterId() }),
@@ -892,7 +893,7 @@ async function refreshPollStatus() {
   if (!state.poll || state.phase !== "poll" || state.statusBusy || state.voteBusy) return;
   state.statusBusy = true;
   try {
-    const response = await fetch("/api/poll/status", {
+    const response = await fetch(withStage("/api/poll/status"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pollId: state.poll.pollId, voterId: getVoterId() }),

@@ -36,7 +36,7 @@ test("built assets are served with their type and long caching", async () => {
 
 test("the API and the beat test page still work", async () => {
   assert.deepEqual(await (await get("/api/health")).json(), { ok: true });
-  assert.match(await (await get("/demo")).text(), /Foxlight beat test/);
+  assert.match(await (await get("/demo")).text(), /FoxLights beat test/);
 });
 
 test("paths outside the folder and malformed addresses never escape or crash the server", async () => {

@@ -1,4 +1,4 @@
-# Foxlight backend: technical plan
+# FoxLights backend: technical plan
 
 This is the plan for building the backend from [spec.md](../spec.md) test-first. The first deliverable is **phones syncing to a predetermined beat that comes from the server**. Later deliverables swap that fixed beat for the one the beat laptop hears in the music.
 

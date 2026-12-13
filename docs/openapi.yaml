@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Foxlight API
+  title: FoxLights API
   version: 0.6.0
   description: |
-    REST interface between the Foxlight frontend (fan and operator pages) and the backend.
+    REST interface between the FoxLights frontend (fan and operator pages) and the backend.
     All times are milliseconds on the server's room clock (0 when the server starts).
     Phones convert with roomNow = performance.now() + offset, where offset comes from /api/time.
     The backend only adds fields and endpoints; it never removes or retypes what is listed here.
@@ -11,6 +11,9 @@ info:
     The beat laptop is not part of this API: it hears the song through a cable from the mixer and
     feeds its analysis (tempo, mood, song sections, the AI's showpiece picks) to the show internally.
     Its results reach phones only as tempo, cues and vote options described here.
+    Stages: a festival has several stages, each with its own crowd, beat, venue and votes. Every
+    endpoint and the WebSocket take an optional ?stage=<id> query; without it they act on the main stage.
+    The organizer key is also accepted wherever the stage key is (X-Stage-Key, or role=stage on /ws).
 servers:
   - url: http://localhost:3000
     description: Local backend (npm run backend)
@@ -111,6 +114,24 @@ paths:
                   delayMs: { type: number, description: The area's light delay }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+
+  /api/stages:
+    get:
+      tags: [Fans]
+      summary: The festival's stages (id and name), for stage links and pickers
+      responses:
+        "200":
+          description: Stages
+          content: { application/json: { schema: { type: object, properties: { stages: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string } } } } } } } }
+
+  /api/organizer/stages:
+    get:
+      tags: [Organizer]
+      summary: "Dashboard: every stage at once (phones, beat, running cues, music, vote, venue grid)"
+      parameters: [{ in: header, name: X-Organizer-Key, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: "Each stage's room state plus phones (count), clients (x, y, area), vote ({ phase, poll }) and venue (PublicVenue)" }
+        "401": { description: Wrong organizer key }
 
   /api/venue:
     get:

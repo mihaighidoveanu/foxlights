@@ -1,4 +1,4 @@
-# Foxlight: backend ↔ frontend interface
+# FoxLights: backend ↔ frontend interface
 
 This is the contract between the fan and operator pages (frontend) and the server (backend). The backend and frontend can be built in parallel against it.
 

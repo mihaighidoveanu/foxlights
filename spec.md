@@ -1,6 +1,6 @@
-# Foxlight: phone sync spec
+# FoxLights: phone sync spec
 
-Decisions made on 2026-12-12. Background and measurements: [site-analysis.md](site-analysis.md). The app is called **Foxlight**.
+Decisions made on 2026-12-12. Background and measurements: [site-analysis.md](site-analysis.md). The app is called **FoxLights**.
 
 ## Summary
 
@@ -85,7 +85,7 @@ Phones never flash when a message arrives. They flash at a time on a shared cloc
   - **Ocean:** big rolling waves sweep from the stage to the back and crash back, with a white crest on each wave.
   - **Lighters:** the room goes dark, then fills with warm flickering lights one by one. Quiet and emotional, made for slow songs.
 - **Which ones are offered:** each vote offers two of the three showpieces, Fireworks, Ocean and Lighters. Spiral and Giant heart were cut; Giant heart may come back later for small venues with precise areas.
-- **The AI's job:** this is the AI in Foxlight. An AI model listens to the song (see below) and picks the two showpieces that suit it best. For example, Lighters and Ocean for a slow song, and Fireworks and Ocean for a high-energy one. It also sets their colours, speed and intensity to match the song. Which model does the listening is being researched separately.
+- **The AI's job:** this is the AI in FoxLights. An AI model listens to the song (see below) and picks the two showpieces that suit it best. For example, Lighters and Ocean for a slow song, and Fireworks and Ocean for a high-energy one. It also sets their colours, speed and intensity to match the song. Which model does the listening is being researched separately.
 - **Listening first:** when the organizer's timer fires, the vote doesn't open straight away. The beat laptop first listens to the music for about 10 seconds and the AI judges its mood. The show director then offers the two showpieces the AI picked and opens the vote. Fans see nothing different during those seconds; the everyday show keeps running.
 - **Timing:** a vote opens on a fixed timer the organizer sets before the show (how often it opens), after the listening window above. It stays open until 10 seconds before the showpiece plays. While it is open, each area glows softly in the colour of the showpiece it is leaning toward.
 - **When it plays:** the winning showpiece plays from the next breakdown, for one stretch of the song (about one phrase). Then the music takes back over. To lock votes 10 seconds early, the show director predicts that breakdown: breakdowns start on phrase boundaries (every 8 or 16 bars), and the AI listening to the song estimates which boundary is next. If it can't predict one within the organizer's maximum wait, the showpiece plays on the phrase boundary at the end of that wait.

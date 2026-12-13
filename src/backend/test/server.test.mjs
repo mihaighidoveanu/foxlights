@@ -16,7 +16,7 @@ test("health check answers", async () => {
 test("the beat test page is served", async () => {
   const res = await fetch(`${srv.httpUrl}/demo`);
   assert.equal(res.status, 200);
-  assert.match(await res.text(), /Foxlight beat test/);
+  assert.match(await res.text(), /FoxLights beat test/);
 });
 
 test("pong echoes id and t0, with t1 <= t2 on the room clock", async () => {

@@ -9,7 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Schibsted+Grotesk:ital,wght@0,400..800;1,400..800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/foxlight-tokens.css">
 
-<title>Foxlight - Organizer</title>
+<title>FoxLights - Organizer</title>
 <style>
   /* the stage screen's look (src/style.css, .stage-*), kept here so the fan app's own styles stay out */
   :root {
@@ -158,6 +158,21 @@
   .tabs button { border: 0; background: none; color: var(--dim); padding: 8px 14px; font-weight: 800; border-bottom: 3px solid transparent; }
   .tabs button.on { color: var(--text); border-bottom-color: var(--mint); }
   .tab { display: none; } .tab.on { display: block; }
+  /* the dashboard: every stage at once, sized to fit the screen (organizer-dashboard.js sets the grid) */
+  .tab.dash { max-width: 1440px; margin: 0 auto; overflow: hidden; }
+  .dash-grid { display: grid; gap: 16px; height: 100%; }
+  .dash-tile { display: flex; flex-direction: column; gap: 10px; min-height: 0; text-align: left; color: var(--text); font: inherit; cursor: pointer; }
+  .dash-tile:hover { border-color: var(--sun); }
+  .dash-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .dash-head h2 { font-family: var(--font-poster); font-size: 26px; font-weight: 900; text-transform: uppercase; letter-spacing: .01em; }
+  .dash-crowd { flex: 1; min-height: 0; position: relative; }
+  .dash-crowd canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: var(--radius-1); }
+  .dash-foot { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--dim); }
+  .dash-doing { color: var(--text); font-weight: 700; }
+  .dash-empty { text-align: center; }
+  .stage-pick { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 750; color: var(--dim); }
+  .stage-pick[hidden], .stage-pick:has(select[hidden]) { display: none; }
+  .stage-pick select { min-height: 38px; border: 1px solid rgba(239, 232, 220, 0.18); border-radius: var(--radius-1); background: var(--inset); color: var(--text); padding: 0 8px; }
 
   /* pattern designer */
   .designer { display: grid; grid-template-columns: minmax(240px, 300px) minmax(300px, 1fr) minmax(240px, 300px); gap: 16px; max-width: 1440px; margin: 0 auto; align-items: start; }
@@ -262,7 +277,7 @@
 </head>
 <body>
 <div id="login" class="card login" hidden>
-  <p class="eyebrow">Foxlight · Organizer</p>
+  <p class="eyebrow">FoxLights · Organizer</p>
   <form id="loginForm">
     <h1 style="margin:0">Organizer view</h1>
     <label>Organizer key<input id="keyInput" type="password" autocomplete="current-password" required></label>
@@ -273,13 +288,16 @@
 
 <main class="screen" id="app" hidden>
   <header class="header">
-    <div><p class="eyebrow">Foxlight · Organizer view</p><h1>Organizer</h1></div>
+    <div><p class="eyebrow">FoxLights · Organizer view</p><h1>Organizer</h1></div>
+    <label class="stage-pick">Stage<select id="stagePick" aria-label="Which stage the room control, designer and venues are for"></select></label>
     <div class="status">
       <span><span class="led" id="ledShow"></span><span id="showConn">connecting</span></span>
       <span><span class="led" id="ledEar"></span><span id="ear">beat laptop: not heard yet</span></span>
     </div>
   </header>
-  <nav class="tabs"><button class="on" data-tab="tabRoom" type="button">Room control</button><button data-tab="tabDesign" type="button">Pattern designer</button><button data-tab="tabVenue" type="button">Venues</button></nav>
+  <nav class="tabs"><button data-tab="tabDash" type="button">Dashboard</button><button class="on" data-tab="tabRoom" type="button">Room control</button><button data-tab="tabDesign" type="button">Pattern designer</button><button data-tab="tabVenue" type="button">Venues</button></nav>
+
+  <div class="tab dash" id="tabDash"></div>
 
   <div class="tab on" id="tabRoom">
   <section class="layout">
@@ -293,7 +311,7 @@
       </div>
       <p class="note" id="phoneNote">Pick a phone here, or click a dot in the crowd.</p>
       <div class="join">
-        <canvas id="joinQr" width="200" height="200" aria-label="QR code to join Foxlight"></canvas>
+        <canvas id="joinQr" width="200" height="200" aria-label="QR code to join FoxLights"></canvas>
         <p>One QR code for everyone</p>
         <a id="joinLink" href="/" target="_blank" rel="noopener"></a>
         <div class="row">
@@ -309,7 +327,6 @@
         <span class="count"><b id="phoneCount">0</b><span id="phoneWord">phones connected</span></span>
       </div>
       <div class="warnbox bad" id="earWarn"></div>
-      <div class="warnbox" id="calmWarn">Calm mode is on: phones fade gently on the beat, at most once a second and at less than half brightness. <button class="btn secondary" id="calmOff" type="button">Turn calm mode off</button></div>
       <div class="warnbox" id="manualWarn">The tempo was set by hand on the stage screen, so the AI's beat is not reaching the phones. <button class="btn secondary" id="follow" type="button">Follow the music again</button></div>
       <canvas id="crowd" aria-label="Every connected phone, where its fan stands"></canvas>
       <div class="crowd-stats" id="crowdStats"></div>
@@ -504,6 +521,8 @@
 <script type="module">
 import QRCode from "qrcode";
 import { setupVenues } from "./src/organizer-venues.js";
+import { setupDashboard } from "./src/organizer-dashboard.js";
+import { STAGE_ID, withStage } from "./src/stage-param.ts";
 import { lightAt, lengthOf } from "../backend/src/patterns.mjs";
 
 const $ = id => document.getElementById(id);
@@ -517,7 +536,7 @@ const showName = c => c.p.label || SHOW_OF[c.fx] || c.fx;
 const FEEL_NAMES = ["joyful", "epic", "dark", "calm", "tender"];
 const HEX = /^#[\da-f]{6}$/i;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const FAN_URL = `${location.origin}/`;
+const FAN_URL = withStage(`${location.origin}/`);
 
 // ---------------------------------------------------------------- login: the organizer key, kept in the address like /stage
 const params = new URLSearchParams(location.search);
@@ -563,7 +582,7 @@ function ping() { if (!connected) return; const id = ++pingId, t0 = performance.
 
 function connect() {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  ws = new WebSocket(`${proto}//${location.host}/ws?role=organizer&key=${encodeURIComponent(KEY)}`);
+  ws = new WebSocket(`${proto}//${location.host}${withStage(`/ws?role=organizer&key=${encodeURIComponent(KEY)}`)}`);
   let opened = false;
   ws.onopen = () => { opened = true; connected = true; everConnected = true; logEv("room", "connected to the show"); for (let i = 0; i < 8; i++) setTimeout(ping, i * 60); ws.send(JSON.stringify({ t: "room.state" })); };
   ws.onclose = () => {
@@ -640,7 +659,7 @@ function onMusic(m) {
 }
 
 // ---------------------------------------------------------------- which phone the preview shows
-const loadAreaNames = () => fetch("/api/venue").then(r => r.json()).then(v => { areaNames = {}; for (const a of v.areas || []) areaNames[a.id] = a.name; renderPicker(true); }).catch(() => {});
+const loadAreaNames = () => fetch(withStage("/api/venue")).then(r => r.json()).then(v => { areaNames = {}; for (const a of v.areas || []) areaNames[a.id] = a.name; renderPicker(true); }).catch(() => {});
 loadAreaNames();
 // the Venues tab (src/organizer-venues.js); when the venue in use changes, the crowd map and phone names follow
 const venueTab = KEY ? setupVenues({ root: $("tabVenue"), key: KEY, onChange: loadAreaNames }) : null;
@@ -717,7 +736,7 @@ function setMood() {
 
 // ---------------------------------------------------------------- votes (REST, same server)
 async function api(path, body, headers = {}, method = "POST") {
-  const r = await fetch(path, { method, headers: { "Content-Type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const r = await fetch(withStage(path), { method, headers: { "Content-Type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
   let j = null; try { j = await r.json(); } catch {}
   return [r.status, j];
 }
@@ -832,8 +851,31 @@ document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => showTab
 function showTab(id) {
   document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x.dataset.tab === id));
   document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x.id === id));
+  dashboard?.show(id === "tabDash");
+  const u = new URL(location.href); u.searchParams.set("tab", TAB_NAMES[id]); history.replaceState(null, "", u);
 }
+const TAB_NAMES = { tabDash: "dashboard", tabRoom: "room", tabDesign: "designer", tabVenue: "venues" };
+
+// ---------------------------------------------------------------- stages: the dashboard shows them all; the other tabs are for the one picked
+function openStage(id, tab) {
+  const u = new URL(location.href);
+  if (id && id !== "main") u.searchParams.set("stage", id); else u.searchParams.delete("stage");
+  if (tab) u.searchParams.set("tab", tab); else u.searchParams.delete("tab");
+  location.assign(u);
+}
+const dashboard = KEY ? setupDashboard({ root: $("tabDash"), key: KEY, onOpen: id => openStage(id, "room") }) : null;
+window.addEventListener("resize", () => dashboard?.layout());
+if (KEY) fetch("/api/stages").then(r => r.json()).then(({ stages }) => {
+  const here = STAGE_ID || "main";
+  $("stagePick").innerHTML = stages.map(s => `<option value="${esc(s.id)}"${s.id === here ? " selected" : ""}>${esc(s.name)}</option>`).join("");
+  $("stagePick").hidden = stages.length < 2;
+  const name = (stages.find(s => s.id === here) || {}).name;
+  if (name) document.title = `FoxLights - ${name}`;
+}).catch(() => {});
+$("stagePick").onchange = () => openStage($("stagePick").value, new URL(location.href).searchParams.get("tab") === "dashboard" ? "room" : new URL(location.href).searchParams.get("tab"));
 $("toDesigner").onclick = () => { $("voteDialog").close(); showTab("tabDesign"); };
+// open on the tab in the address; without one, the dashboard of all stages (or a picked stage's room control)
+if (KEY) showTab(Object.keys(TAB_NAMES).find(k => TAB_NAMES[k] === params.get("tab")) || (STAGE_ID ? "tabRoom" : "tabDash"));
 
 // ---------------------------------------------------------------- accuracy: each beat the AI hears, against where the phones had already flashed
 const heardLog = []; // { at, gap, bar, barOk }
@@ -1040,7 +1082,6 @@ function drawDesignPreview(now) {
 $("startVote").onclick = startVote;
 $("blackout").onclick = () => send({ t: "blackout" });
 $("follow").onclick = () => send({ t: "tempo.follow" });
-$("calmOff").onclick = () => send({ t: "calm.set", on: false });
 // calm mode: phones fade gently on the beat instead of flashing (for people sensitive to flashing light)
 $("calmToggle").onclick = () => { const now = roomNow(); send({ t: "calm.set", on: !(now != null ? calmMode(now) : calmOn) }); };
 
@@ -1070,7 +1111,6 @@ function renderRoom(now) {
   $("phoneCount").textContent = clients.size;
   $("phoneWord").textContent = clients.size === 1 ? "phone connected" : "phones connected";
   $("follow").disabled = !connected;
-  $("calmWarn").classList.toggle("on", connected && roomSeen && calm);
   $("manualWarn").classList.toggle("on", connected && roomSeen && manualTempo);
   // blackout lasts 30 s: show how long is left, so the lights coming back is no surprise
   const dark = now != null && activeCues(now).filter(c => c.fx === "blackout").at(-1);

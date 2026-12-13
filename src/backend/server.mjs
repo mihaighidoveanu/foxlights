@@ -15,7 +15,7 @@ import { createBrands, BrandError } from "./src/brands.mjs";
 import { seedDemoBrands } from "./src/demo-brands.mjs";
 
 /**
- * Foxlight backend: one process, one room, state in memory.
+ * FoxLights backend: one process, one room, state in memory.
  * Deliverable 1: phones sync to a predetermined beat set by configuration.
  */
 const PATTERN_BODY = 256_000; // a showpiece with a recorded crowd pattern (up to 24 moves of 240 points)
@@ -34,26 +34,45 @@ export async function startServer({
   staticDir = process.env.STATIC_DIR, // the built fan app (src/frontend/dist), served in deploys
   heartbeatMs = 15_000,
   demoBrands = process.env.DEMO_BRANDS !== "0", // a few made-up brands and their showpieces, for demos
+  demoStages = process.env.DEMO_STAGES !== "0", // two more festival stages beside the main one, for the dashboard
   lead = 1_500,
 } = {}) {
   const STATIC_DIR = staticDir ? normalize(staticDir) : null;
   const roomNow = createRoomClock();
-  const room = createRoom({ roomNow, bpm, lead });
   const showpieces = createShowpieces();
   const brands = createBrands();
   if (demoBrands) seedDemoBrands(brands, showpieces);
-  const votes = createVotes({
-    showpieces,
-    now: roomNow,
-    settings: () => room.venue.settings(),
-    music: () => room.music(),
-    nextPhraseAtOrAfter: (t) => room.nextPhraseAtOrAfter(t),
-    phraseMs: (at) => room.phraseMs(at),
-    areaOf: (deviceId) => room.areaOf(deviceId),
-    // a moving crowd pattern lights area by area; a simple showpiece pulses every phone alike
-    onPlay: (cue) => { const piece = showpieces.get(cue.fx); return piece?.moves ? room.playPattern(cue, piece) : room.playShowpiece(cue); },
-    onLean: (lean) => room.showLean(lean),
-  });
+  // a festival's stages: each has its own crowd, beat, venue and votes; the showpieces and brands are shared.
+  // The first is the main stage, used whenever a request names no stage (the beat laptop, older links).
+  const stages = new Map();
+  function addStage(id, name, { stageBpm = bpm, venueId } = {}) {
+    const room = createRoom({ roomNow, bpm: stageBpm, lead });
+    if (venueId) room.activateVenue(venueId);
+    const votes = createVotes({
+      showpieces,
+      now: roomNow,
+      settings: () => room.venue.settings(),
+      music: () => room.music(),
+      nextPhraseAtOrAfter: (t) => room.nextPhraseAtOrAfter(t),
+      phraseMs: (at) => room.phraseMs(at),
+      areaOf: (deviceId) => room.areaOf(deviceId),
+      // a moving crowd pattern lights area by area; a simple showpiece pulses every phone alike
+      onPlay: (cue) => { const piece = showpieces.get(cue.fx); return piece?.moves ? room.playPattern(cue, piece) : room.playShowpiece(cue); },
+      onLean: (lean) => room.showLean(lean),
+    });
+    stages.set(id, { id, name, room, votes });
+  }
+  addStage("main", "Main stage");
+  if (demoStages) {
+    addStage("forest", "Forest stage", { stageBpm: 100, venueId: "festival-field" });
+    addStage("beach", "Beach stage", { stageBpm: 128, venueId: "piata-constitutiei" });
+  }
+  const main = stages.get("main");
+  /** The stage a request is for (?stage=id); the main stage when it names none. */
+  const stageOf = (url) => {
+    const id = url.searchParams.get("stage");
+    return !id ? main : stages.get(id) ?? fail(404, "Unknown stage.");
+  };
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16_384 });
 
   const sendJson = (res, status, data) => {
@@ -81,8 +100,10 @@ export async function startServer({
   const VENUE_BODY = 64 * 1024; // a 20 x 20 grid with names and landmarks
   const pollRoutes = { "/api/poll/reinitialize": "reinitialize", "/api/poll/status": "status", "/api/poll/vote": "vote" };
   const fail = (status, message) => { throw new HttpError(status, message); };
+  // the organizer's key opens everything the stage key does, so an organizer needs only their own key
   const requireStage = (req) => {
-    if (req.headers["x-stage-key"] !== stageKey) fail(401, "A valid X-Stage-Key header is required.");
+    const k = req.headers["x-stage-key"];
+    if (k !== stageKey && k !== organizerKey && req.headers["x-organizer-key"] !== organizerKey) fail(401, "A valid X-Stage-Key header is required.");
   };
 
   const requireOrganizer = (req) => {
@@ -101,6 +122,16 @@ export async function startServer({
       if (!url.searchParams.has("t0") || !Number.isFinite(t0)) fail(400, "t0 must be a number.");
       return [200, { t0, t1: receivedAt, t2: roomNow() }];
     }
+    // the festival's stages, for the fan app's stage picker and the organizer's dashboard
+    if (method === "GET" && pathname === "/api/stages") return [200, { stages: [...stages.values()].map(({ id, name }) => ({ id, name })) }];
+    if (method === "GET" && pathname === "/api/organizer/stages") {
+      requireOrganizer(req);
+      return [200, { roomTime: roomNow(), stages: [...stages.values()].map(({ id, name, room: r, votes: v }) => {
+        const { t, seq, clients, ...state } = r.roomState();
+        return { id, name, phones: clients.length, clients: clients.map(({ x, y, area }) => ({ x, y, area })), ...state, vote: { phase: v.phase(), poll: v.current() }, venue: r.venue.publicVenue() };
+      }) }];
+    }
+    const { room, votes } = pathname.startsWith("/api/brand") ? main : stageOf(url);
     if (method === "POST" && pollRoutes[pathname]) return [200, votes[pollRoutes[pathname]](await readBody(req))];
     if (method === "GET" && pathname === "/api/venue") return [200, { areas: room.venue.areas(), venue: room.venue.publicVenue() }];
     if (method === "POST" && pathname === "/api/fans") return [201, room.join(await readBody(req))];
@@ -228,11 +259,12 @@ export async function startServer({
   http.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const role = url.searchParams.get("role");
-    if (url.pathname !== "/ws" || (role !== null && role !== "stage" && role !== "organizer")) {
+    const stage = url.searchParams.get("stage") ? stages.get(url.searchParams.get("stage")) : main;
+    if (url.pathname !== "/ws" || !stage || (role !== null && role !== "stage" && role !== "organizer")) {
       socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
       return;
     }
-    if (role === "stage" && url.searchParams.get("key") !== stageKey) {
+    if (role === "stage" && url.searchParams.get("key") !== stageKey && url.searchParams.get("key") !== organizerKey) {
       socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       return;
     }
@@ -241,10 +273,10 @@ export async function startServer({
       return;
     }
     // the organizer screen (/organizer.html) sees and steers the room as the stage does, with the organizer key
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, role === "organizer" ? "stage" : role ?? "fan"));
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, role === "organizer" ? "stage" : role ?? "fan", stage.room));
   });
 
-  wss.on("connection", (ws, role) => {
+  wss.on("connection", (ws, role, room) => {
     const conn = {
       role,
       send(msg) {
@@ -279,13 +311,15 @@ export async function startServer({
     ws.on("error", () => {});
   });
 
-  const timer = setInterval(() => room.heartbeat(), heartbeatMs);
+  const timer = setInterval(() => { for (const s of stages.values()) s.room.heartbeat(); }, heartbeatMs);
   timer.unref();
-  room.scheduleBeats();
+  for (const s of stages.values()) s.room.scheduleBeats();
   const beatTimer = setInterval(() => {
-    room.scheduleBeats();
-    votes.tick();
-    room.checkSource();
+    for (const { room, votes } of stages.values()) {
+      room.scheduleBeats();
+      votes.tick();
+      room.checkSource();
+    }
   }, 100);
   beatTimer.unref();
 
@@ -294,7 +328,8 @@ export async function startServer({
 
   return {
     organizerKey,
-    room: Object.assign(room, { machineTimeFor: (t) => t + roomNow.start }),
+    room: Object.assign(main.room, { machineTimeFor: (t) => t + roomNow.start }),
+    stages,
     httpUrl: `http://127.0.0.1:${actualPort}`,
     wsUrl: `ws://127.0.0.1:${actualPort}/ws`,
     async close() {
@@ -309,6 +344,6 @@ export async function startServer({
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const srv = await startServer();
-  console.log(`Foxlight backend on ${srv.httpUrl} (beat ${srv.room.tempo().bpm} BPM)`);
+  console.log(`FoxLights backend on ${srv.httpUrl} (beat ${srv.room.tempo().bpm} BPM)`);
   if (!process.env.ORGANIZER_KEY) console.log(`ORGANIZER_KEY is not set; this run's organizer key is ${srv.organizerKey}`);
 }

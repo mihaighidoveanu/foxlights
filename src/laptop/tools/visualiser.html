@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Foxlight: what the AI hears</title>
+<title>FoxLights: what the AI hears</title>
 <style>
   :root {
     --bg: #17151f; --panel: #221f2d; --line: #34304a; --text: #ece9f5; --dim: #9d97b5;
@@ -95,7 +95,7 @@
 <body>
 <header>
   <button class="play" id="play" title="Play / pause (space)">&#9654;</button>
-  <h1 id="title">Foxlight <small>what the AI hears, as the song plays</small></h1>
+  <h1 id="title">FoxLights <small>what the AI hears, as the song plays</small></h1>
   <span class="time" id="clock">0:00 / 0:00</span>
   <label class="toggle" id="instantWrap" title="The cloud AI takes a while to answer. Tick this to see how the show would look if its answers came back straight away."><input type="checkbox" id="instant"> Show cloud answers as if they came back instantly</label>
 </header>
@@ -206,8 +206,8 @@ function rebuild() {
 rebuild();
 
 // ---------- static bits
-document.title = `Foxlight: ${D.song}`;
-$("title").innerHTML = `${D.song} <small>what the Foxlight laptop hears, as the song plays</small>`;
+document.title = `FoxLights: ${D.song}`;
+$("title").innerHTML = `${D.song} <small>what the FoxLights laptop hears, as the song plays</small>`;
 $("beatModel").textContent = D.beatModel;
 $("moodModel").textContent = $("showModel").textContent = D.moodModel || "not run";
 $("dots").innerHTML = [0, 1, 2, 3].map(i => `<div class="dot${i ? "" : " one"}">${i + 1}</div>`).join("");

@@ -1,4 +1,4 @@
-# FoxLight local prototype
+# FoxLights local prototype
 
 ## Run with Docker
 

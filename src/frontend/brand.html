@@ -9,7 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Schibsted+Grotesk:ital,wght@0,400..800;1,400..800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/foxlight-tokens.css">
 
-<title>Foxlight - Design your showpiece</title>
+<title>FoxLights - Design your showpiece</title>
 <style>
   /* the organizer view's look, kept here so the fan app's own styles stay out */
   :root {
@@ -139,14 +139,14 @@
 </head>
 <body>
 <div id="gone" class="card gone" hidden>
-  <p class="eyebrow">Foxlight</p>
+  <p class="eyebrow">FoxLights</p>
   <h1 style="margin:0 0 8px">This link doesn't work</h1>
   <p class="muted" id="goneWhy">It may have been removed. Ask the organizer for a new link.</p>
 </div>
 
 <main class="screen" id="app" hidden>
   <header class="header">
-    <p class="eyebrow">Foxlight · For brands</p>
+    <p class="eyebrow">FoxLights · For brands</p>
     <h1 id="title">Design your showpiece</h1>
     <p class="intro">A showpiece is a moment where the whole crowd lights up together: a wave rolling back from the stage, fireworks bursting across the audience, or every phone pulsing in your colours. Design yours here. The organizer checks it first; once approved, the crowd can pick it in a vote when the music suits it, and they see your brand's name under it.</p>
   </header>
@@ -297,7 +297,7 @@ async function load() {
   brand = body.brand; pieces = body.showpieces;
   $("app").hidden = false;
   $("title").textContent = `${brand.name}: design your showpiece`;
-  document.title = `Foxlight - ${brand.name}`;
+  document.title = `FoxLights - ${brand.name}`;
   renderList();
   if (first) { if (pieces.length) pick(pieces[0].id); else fillForm(); }
 }
