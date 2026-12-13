@@ -7,7 +7,7 @@ colour and rhythm, and the crowd votes on the showpieces that light up the whole
 - [Demo video](https://drive.google.com/file/d/1PJ9BBiXzfz-gsEkTbTXDKdYLPjrkBsV4/view?usp=sharing)
 - [Pitch deck (PDF)](./docs/FoxLights_Pitch.pdf)
 - [Live demo: fan page](https://foxlights.up.railway.app/)
-- [Live demo: organizer dashboard, with simulated phones](https://foxlights.up.railway.app/organizer?key=bf89941b0deff730787185a4&tab=dashboard&debug=true)
+- [Live demo: organizer dashboard, with simulated phones](https://foxlights.up.railway.app/organizer?tab=dashboard&debug=true) (ask the owner for the password to the admin view)
 - [Sound-desk app installers](https://github.com/mihaighidoveanu/foxlights/releases/tag/ear-latest)
 - [Setup: run it yourself](./SETUP.md)
 - [How we worked with Claude (conversation history)](./docs/ai_usage/claude/mihai_ghidoveanu.md)
