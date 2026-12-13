@@ -174,6 +174,7 @@
   .dash-foot { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--dim); }
   .dash-doing { color: var(--text); font-weight: 700; }
   .dash-empty { text-align: center; }
+  .crowd-head .stage-pick { margin-left: auto; align-self: center; }
   .stage-pick { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 750; color: var(--dim); }
   .stage-pick[hidden], .stage-pick:has(select[hidden]) { display: none; }
   .stage-pick select { min-height: 38px; border: 1px solid rgba(239, 232, 220, 0.18); border-radius: var(--radius-1); background: var(--inset); color: var(--text); padding: 0 8px; }
@@ -293,7 +294,6 @@
 <main class="screen" id="app" hidden>
   <header class="header">
     <div><p class="eyebrow">FoxLights · Organizer view</p><h1>Organizer</h1></div>
-    <label class="stage-pick">Stage<select id="stagePick" aria-label="Which stage the room control, designer and venues are for"></select></label>
     <div class="status">
       <span><span class="led" id="ledShow"></span><span id="showConn">connecting</span></span>
       <span><span class="led" id="ledEar"></span><span id="ear">beat laptop: not heard yet</span></span>
@@ -320,6 +320,7 @@
       <div class="crowd-head">
         <h2>Live crowd</h2>
         <span class="count"><b id="phoneCount">0</b><span id="phoneWord">phones connected</span></span>
+        <label class="stage-pick">Stage<select id="stagePick" aria-label="Which stage the room control shows"></select></label>
       </div>
       <div class="warnbox bad" id="earWarn"></div>
       <div class="warnbox" id="manualWarn">The tempo was set by hand on the stage screen, so the AI's beat is not reaching the phones. <button class="btn secondary" id="follow" type="button">Follow the music again</button></div>
