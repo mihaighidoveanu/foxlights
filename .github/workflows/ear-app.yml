@@ -1,8 +1,9 @@
-# Builds the FoxLights Ear sound-desk app: a .dmg for Mac (Apple Silicon) and a one-click .exe for Windows.
+# Builds the FoxLights Ear sound-desk app: a .dmg for Apple Silicon Macs, one for Intel Macs, and a one-click .exe for Windows.
 # Runs when the app or the AI changes, from the Actions tab ("Run workflow"), or on a tag like ear-v0.1.0.
 # The installers appear as downloads at the bottom of the run's page. From main they also go to the
 # "FoxLights Ear (latest)" release, so there is one link that always gets the newest:
-#   https://github.com/mihaighidoveanu/val/releases/download/ear-latest/FoxLights-Ear-Mac.dmg
+#   https://github.com/mihaighidoveanu/val/releases/download/ear-latest/FoxLights-Ear-Mac.dmg        (Apple Silicon)
+#   https://github.com/mihaighidoveanu/val/releases/download/ear-latest/FoxLights-Ear-Mac-Intel.dmg  (Intel Macs)
 #   https://github.com/mihaighidoveanu/val/releases/download/ear-latest/FoxLights-Ear-Windows-Setup.exe
 name: FoxLights Ear installers
 
@@ -19,8 +20,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            target: --mac
+          - os: macos-latest      # Apple Silicon
+            target: --mac --arm64
+            files: src/ear-app/dist/*.dmg
+          - os: macos-15-intel    # Intel Macs (the AI is packed per processor, so each gets its own build)
+            target: --mac --x64 -c.dmg.artifactName=FoxLights-Ear-Mac-Intel.dmg
             files: src/ear-app/dist/*.dmg
           - os: windows-latest
             target: --win
@@ -72,7 +76,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: foxlights-ear-${{ runner.os }}
+          name: foxlights-ear-${{ runner.os }}-${{ runner.arch }}
           path: ${{ matrix.files }}
           if-no-files-found: error
 
@@ -95,5 +99,5 @@ jobs:
         run: |
           ls -la installers
           gh release view ear-latest > /dev/null 2>&1 || gh release create ear-latest --target "$GITHUB_SHA" --prerelease \
-            --title "FoxLights Ear (latest)" --notes "The newest FoxLights Ear installers, built from main. Mac: open the .dmg and drag the app to Applications (first launch: right-click, Open). Windows: run the Setup .exe."
+            --title "FoxLights Ear (latest)" --notes "The newest FoxLights Ear installers, built from main. Mac: FoxLights-Ear-Mac.dmg for Apple Silicon, FoxLights-Ear-Mac-Intel.dmg for Intel Macs; open it and drag the app to Applications (first launch: right-click, Open). Windows: run the Setup .exe."
           gh release upload ear-latest installers/* --clobber
