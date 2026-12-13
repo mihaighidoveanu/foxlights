@@ -27,8 +27,9 @@
       "extendInfo": { "NSMicrophoneUsageDescription": "FoxLights Ear listens to the music from the sound desk to find the beat." },
       "identity": null
     },
-    "dmg": { "title": "FoxLights Ear" },
+    "dmg": { "title": "FoxLights Ear", "artifactName": "FoxLights-Ear-Mac.dmg" },
     "win": { "target": ["nsis"] },
-    "nsis": { "oneClick": true, "perMachine": false, "runAfterFinish": true, "createDesktopShortcut": true, "shortcutName": "FoxLights Ear" }
+    "nsis": { "oneClick": true, "perMachine": false, "runAfterFinish": true, "createDesktopShortcut": true, "shortcutName": "FoxLights Ear", "artifactName": "FoxLights-Ear-Windows-Setup.exe" },
+    "publish": null
   }
 }

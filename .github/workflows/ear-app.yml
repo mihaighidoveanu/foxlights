@@ -1,6 +1,9 @@
 # Builds the FoxLights Ear sound-desk app: a .dmg for Mac (Apple Silicon) and a one-click .exe for Windows.
 # Runs when the app or the AI changes, from the Actions tab ("Run workflow"), or on a tag like ear-v0.1.0.
-# The installers appear as downloads at the bottom of the run's page.
+# The installers appear as downloads at the bottom of the run's page. From main they also go to the
+# "FoxLights Ear (latest)" release, so there is one link that always gets the newest:
+#   https://github.com/mihaighidoveanu/val/releases/download/ear-latest/FoxLights-Ear-Mac.dmg
+#   https://github.com/mihaighidoveanu/val/releases/download/ear-latest/FoxLights-Ear-Windows-Setup.exe
 name: FoxLights Ear installers
 
 on:
@@ -63,7 +66,6 @@ jobs:
         working-directory: src/ear-app
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npm install --no-audit --no-fund
           npx electron-builder ${{ matrix.target }} --publish never
@@ -73,3 +75,25 @@ jobs:
           name: foxlights-ear-${{ runner.os }}
           path: ${{ matrix.files }}
           if-no-files-found: error
+
+  # main only: put both installers on the "ear-latest" release, replacing the old ones
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Publish to the ear-latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -la installers
+          gh release view ear-latest > /dev/null 2>&1 || gh release create ear-latest --target "$GITHUB_SHA" --prerelease \
+            --title "FoxLights Ear (latest)" --notes "The newest FoxLights Ear installers, built from main. Mac: open the .dmg and drag the app to Applications (first launch: right-click, Open). Windows: run the Setup .exe."
+          gh release upload ear-latest installers/* --clobber
