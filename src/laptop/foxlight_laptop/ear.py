@@ -10,8 +10,8 @@ mood with the AI, and sends them to the show about once a second, as
 and plugged back in is picked up again, a lost internet link is retried every
 2 s, and a failed AI download is retried every 30 s. The window shows three
 lights, only for what a person can act on: the sound desk, the show connection,
-and whether this laptop is fast enough. Settings (the show's address and key,
-the input) are asked once and kept in ~/.foxlight-ear.json; if it was listening
+and whether this laptop is fast enough. It connects to the live FoxLights show
+by itself; settings (the organizer key, the input) are asked once and kept in ~/.foxlight-ear.json; if it was listening
 when it was closed, it starts listening again by itself next time.
 """
 from __future__ import annotations
@@ -44,7 +44,10 @@ LIGHT_EVERY_S = 2.0    # light mode, for laptops that need most of a second for 
 FEEL_EVERY = 8         # the mood AI every 8 s: the mood moves slowly, and this halves the load on modest laptops
 MIN_AUDIO_S = 4.0
 SILENT = 0.002         # below this level the input counts as silent
-DEFAULTS = {"server": "", "key": "", "source": "input", "deviceName": None, "song": None, "playSong": True, "autoStart": False}
+# the live show: the Ear connects here unless told otherwise (FOXLIGHT_SHOW, or "Another show" in Settings)
+PRODUCTION = (os.environ.get("FOXLIGHT_SHOW") or "https://foxlights.up.railway.app").rstrip("/")
+OLD_ADDRESSES = {"https://foxlight-production.up.railway.app"}  # moved; saved settings with it follow the show
+DEFAULTS = {"server": PRODUCTION, "key": "", "source": "input", "deviceName": None, "song": None, "playSong": True, "autoStart": False}
 RECONNECT_S = 2.0      # how often a lost sound input or show link is tried again
 WARM_UP_S = 20.0       # the AI's first readings after Start are slow; don't blame the laptop for them
 ASK_AFTER_S = 60.0     # a missing sound input is only put to the crew after this long
@@ -52,9 +55,12 @@ ASK_AFTER_S = 60.0     # a missing sound input is only put to the crew after thi
 
 def load_settings() -> dict:
     try:
-        return {**DEFAULTS, **json.loads(SETTINGS.read_text())}
+        s = {**DEFAULTS, **json.loads(SETTINGS.read_text())}
     except Exception:
-        return dict(DEFAULTS)
+        s = dict(DEFAULTS)
+    if not s.get("server") or str(s["server"]).rstrip("/") in OLD_ADDRESSES:
+        s["server"] = PRODUCTION
+    return s
 
 
 def save_settings(s: dict) -> None:
@@ -460,9 +466,9 @@ class Ear:
         if st["show"] == "connected":
             show = {"color": "green", "text": "Connected to the show."}
         elif st["show"] == "unset":
-            show = {"color": "red", "ask": True, "text": "No show yet. Type the show's address and stage key in Settings, then press Save and listen."}
+            show = {"color": "red", "ask": True, "text": "Not connected yet. Type the organizer key in Settings, then press Save and listen."}
         elif st["keyRefused"]:
-            show = {"color": "red", "ask": True, "text": "The show refused the stage key. Ask the organizer for the right key and type it in Settings."}
+            show = {"color": "red", "ask": True, "text": "The show refused the key. Ask the organizer for the organizer key and type it in Settings."}
         else:
             lost = now - (st["showLostAt"] or now)
             show = ({"color": "yellow", "text": "Connecting to the show..."} if lost < 15 else
@@ -508,8 +514,8 @@ def apply(s: dict, body: dict) -> dict:
             s[k] = body[k]
     if body.get("key"):
         s["key"] = str(body["key"]).strip()
-    s["server"] = str(s.get("server") or "").strip().rstrip("/")
-    if s["server"] and "://" not in s["server"]:
+    s["server"] = str(s.get("server") or "").strip().rstrip("/") or PRODUCTION  # empty: the live show
+    if "://" not in s["server"]:
         s["server"] = "https://" + s["server"]
     return s
 
@@ -540,7 +546,7 @@ def make_http(ear: Ear, page: Path):
             if path == "/api/setup":
                 s = load_settings()
                 return self.reply(200, {"settings": {**s, "key": "", "hasKey": bool(s.get("key"))},
-                                        "devices": input_devices(), "songs": songs()})
+                                        "devices": input_devices(), "songs": songs(), "production": PRODUCTION})
             self.reply(404, {"error": "not found"})
 
         def do_POST(self):

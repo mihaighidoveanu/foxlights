@@ -17,8 +17,8 @@ The organizer screen lives on the server (`/organizer`); this app only listens.
 **Before the show**
 
 1. Plug the sound desk into the laptop (USB audio interface or line-in).
-2. Open FoxLights Ear. The first time, open **Settings**, fill in the show address and the stage key
-   the organizer gave you, and pick the sound desk input.
+2. Open FoxLights Ear. It connects to the live show by itself. The first time, open **Settings**, paste
+   the organizer key and pick the sound desk input. ("Another show" is only for testing on another server.)
 3. Press **Start**. Next time it starts listening by itself when opened.
 
 The very first start needs internet for a few minutes: it downloads the AI once (the Digital
@@ -30,7 +30,7 @@ except for the connection to the show itself.
 | Light | Green | Yellow | Red |
 |---|---|---|---|
 | Sound desk | hearing music | silence for a while (is the music playing?) | input unplugged; it reconnects by itself when plugged back |
-| Show connection | connected | reconnecting | can't reach the show, or the stage key was refused |
+| Show connection | connected | reconnecting | can't reach the show, or the organizer key was refused |
 | Digital processing | keeping up | the AI is slow; a faster laptop would help | the AI can't keep up |
 
 It fixes cables and network drops by itself. It only asks you (Settings opens on its own) when

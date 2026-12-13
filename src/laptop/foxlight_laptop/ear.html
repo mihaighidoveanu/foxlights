@@ -41,6 +41,8 @@
   .meter { height: 8px; background: var(--soot); overflow: hidden; margin-top: 6px; }
   .meter div { height: 100%; width: 0; background: var(--pool); transition: width .15s; }
   details { border-top: 3px solid var(--bone); background: var(--soot); padding: 12px 14px; margin-top: 18px; }
+  details.other-show { border-top: 1px solid var(--smoke, #3A332D); background: transparent; padding: 10px 0 0; margin: 14px 0 10px; }
+  details.other-show summary { font: 700 14px/1.2 var(--font-body); text-transform: none; letter-spacing: 0; color: var(--dim, #A89C8E); }
   summary { cursor: pointer; font: 800 22px/1 var(--font-poster); text-transform: uppercase; letter-spacing: .02em; }
   label { display: block; color: var(--dust); font-size: 13px; margin-top: 10px; }
   input[type=text], input[type=password], select { display: block; width: 100%; font: inherit; color: var(--bone); background: var(--black); border: 1px solid var(--smoke); border-radius: 4px; padding: 8px 10px; margin-top: 4px; }
@@ -72,8 +74,7 @@
 
   <details id="setup">
     <summary>Settings</summary>
-    <label>Show address (from the organizer)<input type="text" id="server" placeholder="https://foxlights.up.railway.app"></label>
-    <label>Stage key<input type="password" id="key" placeholder="paste the stage key" autocomplete="off"></label>
+    <label>Organizer key<input type="password" id="key" placeholder="paste the organizer key" autocomplete="off"></label>
     <div class="hint" id="keyHint"></div>
     <label>Listen to</label>
     <div class="row">
@@ -84,6 +85,11 @@
       <div class="hint">The sound desk's spare output goes into this laptop (an audio interface or the line-in). Watch the meter move with the music.</div></div>
     <div id="songBox" hidden><label>Test song<select id="song"></select></label>
       <div class="row"><label><input type="checkbox" id="playSong" checked> Play it through this laptop's speakers</label></div></div>
+    <details class="other-show">
+      <summary>Another show (for testing)</summary>
+      <label>Show address<input type="text" id="server" placeholder="leave empty for the live show"></label>
+      <div class="hint">Leave empty to connect to the live FoxLights show.</div>
+    </details>
     <button class="save" id="save">Save and listen</button> <span class="hint" id="saved"></span>
   </details>
 </div>
@@ -100,7 +106,7 @@ const touched = new Set();
 async function loadSetup() {
   setup = await (await fetch("/api/setup")).json();
   const s = setup.settings;
-  if (!touched.has("server")) $("server").value = s.server || "";
+  if (!touched.has("server")) $("server").value = s.server && s.server !== setup.production ? s.server : "";
   $("keyHint").textContent = s.hasKey ? "A key is saved. Leave this empty to keep it." : "";
   fillDevices(touched.has("device") ? $("device").value : s.deviceName || "");
   const pick = touched.has("song") ? $("song").value : s.song;
@@ -109,7 +115,7 @@ async function loadSetup() {
   if (!touched.has("playSong")) $("playSong").checked = s.playSong !== false;
   if (!touched.has("source")) document.querySelector(`input[name=source][value=${s.source === "song" ? "song" : "input"}]`).checked = true;
   showSource();
-  if (!s.server || !s.hasKey) $("setup").open = true;
+  if (!s.hasKey) $("setup").open = true;
 }
 function fillDevices(want) {
   const names = setup.devices.map(d => d.name);
