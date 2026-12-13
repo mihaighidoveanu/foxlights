@@ -48,7 +48,7 @@ SILENT = 0.002         # below this level the input counts as silent
 # the live show: the Ear connects here unless told otherwise (FOXLIGHT_SHOW, or "Another show" in Settings)
 PRODUCTION = (os.environ.get("FOXLIGHT_SHOW") or "https://foxlights.up.railway.app").rstrip("/")
 DEFAULTS = {"server": PRODUCTION, "key": "", "source": "input", "deviceName": None, "song": None, "playSong": True, "autoStart": False,
-            "stages": [],  # which of the show's stages it lights; none picked means the main stage
+            "stages": ["main"],  # which of the show's stages this music lights (may be none: only demo stages)
             "demo": {}}    # stage id -> test song it plays on its own (demo stages, silently, next to the main listening)
 RECONNECT_S = 2.0      # how often a lost sound input or show link is tried again
 WARM_UP_S = 20.0       # the AI's first readings after Start are slow; don't blame the laptop for them
@@ -505,7 +505,8 @@ class Ear:
         if st["show"] == "connected":
             names = self.stage_names or {}
             where = ", ".join(names.get(s, s) for s in stages_of(src.settings if src else {}))
-            show = {"color": "green", "text": f"Connected to the show: lighting {where}."}
+            show = {"color": "green", "text": f"Connected to the show: lighting {where}." if where else
+                    "Connected to the show. This music lights no stage; only the demo stages play."}
         elif st["show"] == "unset":
             show = {"color": "red", "ask": True, "text": "Not connected yet. Type the organizer key in Settings, then press Save and listen."}
         elif st["showProblem"] == "no such stage":
@@ -548,13 +549,14 @@ class Ear:
         return {"now": now, "running": self.running, "models": self.models, "error": self.error, "level": round(level, 4),
                 "health": self.health(), "grid": st["grid"], "mood": st["mood"], "songDone": st["songDone"],
                 "thinkMs": st["thinkMs"], "behind": st["behind"],
-                "demo": [{"stage": e.demo_stage, "song": e.state["label"],
+                "demo": [{"stage": self.stage_names.get(e.demo_stage, e.demo_stage), "song": e.state["label"],
                           "show": e.state["show"], "mood": e.state["mood"], "grid": e.state["grid"]} for e in self.extras]}
 
 
 def stages_of(settings: dict) -> list[str]:
-    """The stages the Ear lights: the ones picked in Settings, or the main stage."""
-    return list(dict.fromkeys(settings.get("stages") or [])) or ["main"]
+    """The stages this music lights, as picked in Settings (none: only the demo stages play)."""
+    stages = settings.get("stages")
+    return list(dict.fromkeys(stages)) if isinstance(stages, list) else ["main"]
 
 
 def show_stages(server: str) -> list[dict]:

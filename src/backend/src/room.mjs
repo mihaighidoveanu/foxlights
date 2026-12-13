@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { barMs, beatMs, changeTempo, MAX_BPM, MIN_BPM, tempoAt } from "./beat.mjs";
-import { areaCues } from "./patterns.mjs";
+import { areaCues, limitFlashes } from "./patterns.mjs";
 import { cueTime } from "./schedule.mjs";
 import { createVenue, VenueError } from "./venue.mjs";
 
@@ -310,7 +310,7 @@ export function createRoom({
     return operatorCalm ? copyCue(operatorCalm) : null;
   }
 
-  setCalm(true);
+  // calm mode starts off: phones pulse to the music at once (the organizer can turn it on any time)
 
   /** Tap tempo: four or more taps set the tempo in phase with the taps. */
   function tap(at = roomNow()) {
@@ -455,7 +455,7 @@ export function createRoom({
       }
       // squares lit the same way at the same moment share one cue
       const same = new Map();
-      for (const l of areaCues(piece.moves, squares, opts)) {
+      for (const l of limitFlashes(areaCues(piece.moves, squares, opts), MAX_FLASH_HZ)) {
         const key = `${l.at}|${l.dur}|${l.color}`;
         if (!same.has(key)) same.set(key, { at: l.at, dur: l.dur, color: l.color, squares: [] });
         same.get(key).squares.push(squares.find((q) => q.id === l.area).rc);
@@ -463,7 +463,7 @@ export function createRoom({
       [...same.values()].forEach((g, i) => addCue({ id: `${base.id}-sq-${i}`, fx: "pattern", at: g.at, dur: g.dur, squares: g.squares, p: { color: g.color } }));
       return base;
     }
-    const lights = areaCues(piece.moves, venue.areas(), opts);
+    const lights = limitFlashes(areaCues(piece.moves, venue.areas(), opts), MAX_FLASH_HZ);
     lights.forEach((l, i) => addCue({ id: `${base.id}-${l.area}-${i}`, fx: "pattern", at: l.at, dur: l.dur, areas: [l.area], p: { color: l.color } }));
     return base;
   }

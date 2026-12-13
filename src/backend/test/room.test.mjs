@@ -26,12 +26,12 @@ test("the room starts with the configured beat, first bar at least the lead time
   assert.ok(tempo.b0 >= 1_500);
 });
 
-test("calm mode starts enabled for the operator and phones", () => {
+test("calm mode starts off for the operator and phones", () => {
   const room = createRoom({ roomNow: fakeClock().now, bpm: 120 });
-  assert.equal(room.roomState().calm, true);
-  assert.equal(room.cues().filter((cue) => cue.fx === "calm").length, 1);
+  assert.equal(room.roomState().calm, false);
+  assert.equal(room.cues().filter((cue) => cue.fx === "calm").length, 0);
   const fan = fakeConn();
-  assert.equal(join(room, fan).calm, true);
+  assert.equal(join(room, fan).calm, false);
 });
 
 test("beat pulses go out ahead of time with smooth one-beat timing", () => {
@@ -329,10 +329,10 @@ test("fans cannot send operator commands", () => {
   room.handleMessage(fan, { t: "cue.fire", fx: "solid", dur: 1_000, p: { color: "#FF806E" } });
   room.handleMessage(fan, { t: "tempo.set", bpm: 60 });
   room.handleMessage(fan, { t: "blackout" });
-  room.handleMessage(fan, { t: "calm.set", on: false });
+  room.handleMessage(fan, { t: "calm.set", on: true });
   assert.equal(other.sent.filter((m) => m.t === "cue" || m.t === "tempo").length, 0);
   assert.equal(room.tempo().bpm, 120);
-  assert.equal(room.roomState().calm, true);
+  assert.equal(room.roomState().calm, false);
 });
 
 test("heartbeat goes to every connected client", () => {

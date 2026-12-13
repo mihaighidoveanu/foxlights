@@ -124,3 +124,17 @@ test("a trail can last up to 16 beats, long enough for a slow wave", () => {
   assert.equal(checkMoves([wave]).length, 1);
   assert.throws(() => checkMoves([{ ...wave, trail: 17 }]), PatternError);
 });
+
+test("no spot flashes more than twice a second, however fast the beat: too-soon flashes are skipped whole", async () => {
+  const { limitFlashes } = await import("../src/patterns.mjs");
+  // one spot: a flash every 300 ms (200 BPM), each a two-step fade; another spot flashing every 600 ms
+  const lights = [];
+  for (let k = 0; k < 6; k += 1) {
+    lights.push({ area: "A", at: k * 300, dur: 100, color: "#ff0000" }, { area: "A", at: k * 300 + 100, dur: 100, color: "#800000" });
+    lights.push({ area: "B", at: k * 600, dur: 200, color: "#00ff00" });
+  }
+  const kept = limitFlashes(lights, 2);
+  const starts = (area) => kept.filter((l) => l.area === area).map((l) => l.at);
+  assert.deepEqual(starts("A"), [0, 100, 600, 700, 1200, 1300]); // every other flash, each with its fade step
+  assert.deepEqual(starts("B"), [0, 600, 1200, 1800, 2400, 3000]); // already slow enough: untouched
+});

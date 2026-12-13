@@ -84,12 +84,9 @@
       <div class="hint">The sound desk's spare output goes into this laptop (an audio interface or the line-in). Watch the meter move with the music.</div></div>
     <div id="songBox" hidden><label>Test song<select id="song"></select></label>
       <div class="row"><label><input type="checkbox" id="playSong" checked> Play it through this laptop's speakers</label></div></div>
-    <label>Stages to light</label>
-    <div class="row" id="stages"><span class="hint">Asking the show for its stages...</span></div>
-    <div class="hint">The phones on every stage picked here follow this music. None picked: the main stage.</div>
-    <label>Demo stages</label>
-    <div id="demo"></div>
-    <div class="hint">For a demo, a stage not ticked above can play its own test song (silently), so each stage moves to different music in its own colours.</div>
+    <label>What each stage plays</label>
+    <div id="stages"><span class="hint">Asking the show for its stages...</span></div>
+    <div class="hint">"This music" is what the Ear listens to above (the sound desk or the test song). For a demo, a stage can instead play its own test song, silently, so each stage moves to different music in its own colours.</div>
     <button class="save" id="save">Save and listen</button> <span class="hint" id="saved"></span>
   </details>
 </div>
@@ -119,20 +116,21 @@ async function loadSetup() {
 }
 // the show's stages, as checkboxes (asked from the show; just the main stage if it can't be reached)
 async function loadStages(saved) {
-  const want = touched.has("stages") ? pickedStages() : saved;
+  // one choice per stage: this music, its own test song, or nothing (saved as "stages" and "demo")
+  const keep = touched.has("stages") ? picks() : null;
   let list = [];
   try { list = (await (await fetch("/api/stages")).json()).stages || []; } catch {}
   if (!list.length) list = [{ id: "main", name: "Main stage" }];
-  const on = want.length ? want : ["main"];
-  $("stages").innerHTML = list.map(x => `<label><input type="checkbox" value="${esc(x.id)}"${on.includes(x.id) ? " checked" : ""}> ${esc(x.name)}</label>`).join("");
-  $("stages").querySelectorAll("input").forEach(b => b.addEventListener("change", () => { touched.add("stages"); autosave(); }));
-  const demo = touched.has("demo") ? pickedDemo() : (setup.settings.demo || {});
-  const opts = sel => `<option value="">Nothing</option>` + setup.songs.map(n => `<option${n === sel ? " selected" : ""}>${esc(n)}</option>`).join("");
-  $("demo").innerHTML = list.map(x => `<label class="demo-row">${esc(x.name)} plays<select data-stage="${esc(x.id)}">${opts(demo[x.id])}</select></label>`).join("");
-  $("demo").querySelectorAll("select").forEach(s => s.addEventListener("change", () => { touched.add("demo"); autosave(); }));
+  const on = saved.length ? saved : ["main"], demo = setup.settings.demo || {};
+  const choice = id => keep ? keep[id] || "" : demo[id] && !on.includes(id) ? "song:" + demo[id] : on.includes(id) ? "this" : "";
+  const opts = sel => [["this", "This music"], ...setup.songs.map(n => ["song:" + n, n]), ["", "Nothing"]]
+    .map(([v, t]) => `<option value="${esc(v)}"${v === sel ? " selected" : ""}>${esc(t)}</option>`).join("");
+  $("stages").innerHTML = list.map(x => `<label class="demo-row">${esc(x.name)}<select data-stage="${esc(x.id)}">${opts(choice(x.id))}</select></label>`).join("");
+  $("stages").querySelectorAll("select").forEach(s => s.addEventListener("change", () => { touched.add("stages"); autosave(); }));
 }
-const pickedDemo = () => Object.fromEntries([...$("demo").querySelectorAll("select")].filter(s => s.value).map(s => [s.dataset.stage, s.value]));
-const pickedStages = () => [...$("stages").querySelectorAll("input:checked")].map(b => b.value);
+const picks = () => Object.fromEntries([...$("stages").querySelectorAll("select")].map(s => [s.dataset.stage, s.value]));
+const pickedStages = () => Object.entries(picks()).filter(([, v]) => v === "this").map(([k]) => k);
+const pickedDemo = () => Object.fromEntries(Object.entries(picks()).filter(([, v]) => v.startsWith("song:")).map(([k, v]) => [k, v.slice(5)]));
 function fillDevices(want) {
   const names = setup.devices.map(d => d.name);
   const list = `<option value="">The laptop's default input</option>` + setup.devices.map(d => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join("")

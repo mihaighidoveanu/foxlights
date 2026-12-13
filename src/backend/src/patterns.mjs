@@ -114,6 +114,25 @@ export function dim(hex, k) {
  * for `dur` ms, looping the pattern to fill it. Brightness is stepped (four
  * levels, four changes a beat at most) so each phone gets a handful of cues.
  */
+/**
+ * For people sensitive to flashing light: no spot of the crowd lights up more than `maxHz` times a
+ * second, whatever tempo the AI hears. A flash is the light coming on after dark; a light that carries
+ * straight on (a fade step) is part of the same flash. A flash that would come too soon after the last
+ * one in the same spot is skipped whole, with its fade, and that spot stays dark for it.
+ */
+export function limitFlashes(lights, maxHz = 2) {
+  const gap = 1000 / maxHz, flashAt = new Map(), runEnd = new Map(), skipping = new Map();
+  return [...lights].sort((a, b) => a.at - b.at).filter((l) => {
+    const continues = runEnd.has(l.area) && Math.abs(runEnd.get(l.area) - l.at) < 1;
+    runEnd.set(l.area, l.at + l.dur);
+    if (continues) return !skipping.get(l.area);
+    const tooSoon = flashAt.has(l.area) && l.at - flashAt.get(l.area) < gap;
+    skipping.set(l.area, tooSoon);
+    if (!tooSoon) flashAt.set(l.area, l.at);
+    return !tooSoon;
+  });
+}
+
 export function areaCues(moves, areas, { at, dur, beatMs, brightness = 1 }) {
   const len = lengthOf(moves);
   const stepMs = STEP_BEATS * beatMs;
