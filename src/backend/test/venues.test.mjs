@@ -126,6 +126,7 @@ test("bad venues are refused whole", () => {
   assert.throws(() => v.saveVenue(field({ stage: null })), /stage/);
   assert.throws(() => v.saveVenue(field({ outline: null })), /Draw the crowd area/);
   assert.throws(() => v.saveVenue(field({ cellM: 1 })), /cellM/);
+  assert.throws(() => v.saveVenue(field({ cellM: 9 })), /cellM/); // closer than phone location can ever tell people apart
   assert.throws(() => v.saveVenue(field({ stage: { lat: 95, lng: 0 } })), /stage/i);
   assert.equal(v.venues().length, n);
   assert.throws(() => v.activate("nope"), /Unknown venue/);

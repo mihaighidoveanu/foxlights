@@ -29,6 +29,12 @@ const MAX_GRID = 20;
 const HACKSTAGE = "hackstage";
 /** How far apart phone location can tell two people, outdoors in a crowd: one grid square per this many metres. */
 export const DEFAULT_CELL_M = 30;
+/**
+ * The smallest square allowed. A phone's best location fix, under open sky, is within about 5 m
+ * (gps.gov), so two people's fixes only stop overlapping about 10 m apart. Closer than that, location
+ * can't tell them apart. In a crowd between buildings fixes are worse, hence the 30 m default.
+ */
+export const MIN_CELL_M = 10;
 
 /** The grid a placed venue gets: as many squares as location can tell apart across its width and depth. */
 export function gridFor(place, cellM = DEFAULT_CELL_M) {
@@ -132,7 +138,7 @@ function buildVenue(v) {
   if (v.stage == null) throw new VenueError("Mark where the stage is, so the grid knows which way is the front.");
   const stage = checkPoint(v.stage, "The stage");
   const cellM = v.cellM ?? DEFAULT_CELL_M;
-  if (!Number.isFinite(cellM) || cellM < 5 || cellM > 200) throw new VenueError("cellM (how far apart location can tell people) must be 5-200 m.");
+  if (!Number.isFinite(cellM) || cellM < MIN_CELL_M || cellM > 200) throw new VenueError(`cellM (how far apart location can tell people) must be ${MIN_CELL_M}-200 m.`);
   const place = placeFromOutline(outline, stage);
   if (place.widthM > 3_000 || place.depthM > 3_000) throw new VenueError("The crowd area is too big (at most 3 km across).");
   const { rows, cols } = gridFor(place, cellM);

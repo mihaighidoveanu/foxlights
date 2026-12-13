@@ -7,6 +7,7 @@ import "leaflet/dist/leaflet.css";
 
 const M_PER_DEG = 111_320;
 const CELL_M = 30; // how far apart phone location can tell two people outdoors (the server's default too)
+const MIN_CELL_M = 10; // the closest phone location can ever tell two people apart, under open sky (the server's minimum too)
 const MAX_GRID = 20;
 const ZONE_ROWS = [["F", "Front"], ["M", "Middle"], ["B", "Back"]];
 const ZONE_COLS = [["L", "left"], ["C", "centre"], ["R", "right"]];
@@ -94,8 +95,8 @@ const TEMPLATE = `
         </div>
         <p class="v-hint" id="vHint"></p>
         <div id="vMap"></div>
-        <label>One square every <span class="hint2" id="vCellTxt"></span><input type="range" id="vCell" min="10" max="100" step="5">
-          <span class="hint2">How far apart phone location can tell two people: about 30 m in an outdoor crowd. The grid follows it.</span></label>
+        <label>One square every <span class="hint2" id="vCellTxt"></span><input type="range" id="vCell" min="${MIN_CELL_M}" max="100" step="5">
+          <span class="hint2">How far apart phone location can tell two people. 30 m suits an outdoor crowd; ${MIN_CELL_M} m is the closest phones can ever tell people apart, and only under open sky. The grid follows it.</span></label>
       </form>
     </section>
     <aside class="card">
@@ -340,7 +341,7 @@ export function setupVenues({ root, key, onChange = () => {} }) {
   async function save() {
     const hasOutline = draft.outline && draft.outline.length >= 3;
     if (hasOutline && !draft.stage) throw new Error("Mark where the stage is first.");
-    const body = { name: draft.name, locate: draft.locate, outline: hasOutline ? draft.outline : null, stage: hasOutline ? draft.stage : null, cellM: draft.cellM || CELL_M };
+    const body = { name: draft.name, locate: draft.locate, outline: hasOutline ? draft.outline : null, stage: hasOutline ? draft.stage : null, cellM: Math.max(MIN_CELL_M, draft.cellM || CELL_M) };
     const wasBuiltIn = draft.builtIn;
     const saved = draft.id ? await api(`/api/organizer/venues/${encodeURIComponent(draft.id)}`, "PUT", body) : await api("/api/organizer/venues", "POST", body);
     dirty = false;
